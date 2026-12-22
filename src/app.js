@@ -13,7 +13,7 @@ app.use(
     res.set('X-Content-Type-Options', 'nosniff')
     res.set(
       'Content-Security-Policy',
-      "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
     )
     if (req.path.startsWith('/api/') || req.path === '/mcp')
       res.set('Cache-Control', 'private, no-store')

@@ -1106,3 +1106,61 @@ input {
     margin-top: 16px;
   }
 }
+#speechSettings {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin: 0 3px 9px;
+  color: #746a61;
+}
+#speechSettings label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+#speechSettings select {
+  padding: 4px 7px;
+  font-size: 12px;
+  margin: 0;
+  width: auto;
+  border-radius: 10px;
+  cursor: pointer;
+}
+#speechSettings input {
+  margin: 0;
+}
+#micLevel {
+  width: 52px;
+}
+#voiceBar button[hidden] {
+  display: none;
+}
+#voiceError {
+  color: #973513;
+  font-size: 13px;
+  padding: 5px 4px 10px;
+}
+@media (max-width: 460px) {
+  #speechSettings {
+    gap: 9px;
+  }
+  #speechSettings label {
+    font-size: 11px;
+  }
+  #voiceBar:not([hidden]) {
+    padding-inline: 10px;
+    gap: 7px;
+    font-size: 13px;
+  }
+  #micLevel {
+    width: 34px;
+  }
+}
+#voiceHint {
+  font-size: 12px;
+  color: #685e58;
+  line-height: 1.4;
+  padding: 0 3px 9px;
+}

@@ -1,0 +1,50 @@
+// Use a Tamil system voice for Tamil and Tanglish. When none is installed,
+// the English summary still contains every item, price and approval question.
+export function spokenReply(result, mode) {
+  if (mode === 'en') return result.text
+  const mixed = mode === 'mixed'
+  const c = result.cart
+  if (result.type === 'preview') {
+    const items = c.items.map((d) => d.quantity + ' ' + d.name).join(', ')
+    const warning = c.total > 2000 ? ' இரண்டாயிரம் ரூபாய்க்கு மேல் என்பதால் இரண்டு முறை உறுதி செய்ய வேண்டும்.' : ''
+    return (
+      c.restaurant +
+      ' உணவகத்தில் இருந்து ' +
+      items +
+      '. மொத்தம் ' +
+      c.total +
+      ' ரூபாய். ' +
+      c.eta_minutes +
+      ' நிமிடங்களில் வரும்.' +
+      warning +
+      (mixed ? ' Order பண்ணலாமா?' : ' ஆர்டர் செய்யலாமா?')
+    )
+  }
+  if (result.type === 'second')
+    return 'மொத்தம் ' + c.total + ' ரூபாய். மீண்டும் உறுதி செய்ய வேண்டும். ஆர்டர் செய்யலாமா?'
+  if (result.type === 'placed') return 'உங்கள் ஆர்டர் பதிவாகிவிட்டது. அடுத்த தகவலை இங்கே தெரிவிக்கிறேன்.'
+  if (result.type === 'paused') return 'ஆர்டர் செய்யவில்லை. உங்கள் கூடையில் மாற்றம் செய்யலாம்.'
+  if (result.type === 'cancelled') return 'உங்கள் ஆர்டர் ரத்து செய்யப்பட்டது.'
+  if (result.type === 'cleared') return 'கூடை இப்போது காலியாக இருக்கிறது.'
+  if (result.options?.length) {
+    const [a, b] = result.options
+    return (
+      a.shop +
+      ' உணவகத்தில் ' +
+      a.name +
+      ' கிடைக்கும். விலை ' +
+      a.price +
+      ' ரூபாய். ' +
+      a.eta_minutes +
+      ' நிமிடங்களில் வரும். ' +
+      (b ? b.name + ' விலை ' + b.price + ' ரூபாய். எது வேண்டும்? முதலாவதா, இரண்டாவதா?' : 'இதைச் சேர்க்கலாமா?')
+    )
+  }
+  if (result.type === 'clarify') {
+    if (result.text.includes('neighbourhood')) return 'எந்தப் பகுதியில் உணவகங்களைத் தேட வேண்டும்?'
+    if (result.text.includes('restaurant in mind'))
+      return mixed ? 'எந்த restaurant அல்லது எந்த dish வேணும்?' : 'எந்த உணவகம் அல்லது என்ன உணவு வேண்டும்?'
+    if (/spicy|sweet/.test(result.text)) return 'காரமாக வேண்டுமா, லேசாக வேண்டுமா, அல்லது இனிப்பு வேண்டுமா?'
+  }
+  return result.text
+}

@@ -27,6 +27,8 @@ flowchart LR
 | [src/groups.js](src/groups.js) | Time-limited shared menu and add permission |
 | [src/discovery.js](src/discovery.js) | Public neighbourhood and menu discovery, separate from order tools |
 | [web/voice.js](web/voice.js) | Hands-free turn taking, speech synthesis and microphone lifecycle |
+| [public/capture.js](public/capture.js) and [public/transcribe.js](public/transcribe.js) | Web Audio frames and on-device Whisper inference in a worker |
+| [src/tanglish.js](src/tanglish.js) and [web/spoken.js](web/spoken.js) | Tamil and Tamil-English food vocabulary, choices, approvals and spoken summaries |
 | [web/main.js](web/main.js) | Chat, trace, voice, profiles, cart and tracking UI |
 
 ## Data model and isolation
@@ -65,6 +67,10 @@ This is a demonstration with simulated orders and no payments. A private per-use
 
 ## Spoken conversation and nearby advice
 
-The Talk control alternates speech playback and recognition. Recognition starts after playback ends, which keeps the microphone from approving Genie's own suggestions. A completed transcript goes through the same chat route as typed messages. Voice mode ends after checkout, cancellation, repeated silence, a stop command, a hidden tab or a manual stop. The [browser test](tests/voice-browser.js) replaces only the speech interfaces. It checks automatic turn taking and approval but cannot measure acoustic performance.
+Talk requests the microphone on the user gesture before speaking. It disables the input track during playback and while Genie processes a message. A playback timeout and the Listen now control can start listening if the browser misses a speech completion event. Each transition increments a turn counter so late callbacks cannot send audio after a stop or restart.
+
+During listening, an AudioWorklet supplies short frames for a level meter and pause detection. A turn is limited to 15 seconds. The default path accepts final browser transcripts only. If recognition fails, Genie resamples buffered speech to 16 kHz and transcribes it in a dedicated WebAssembly worker with quantized multilingual Whisper Base. Choosing on-device speech bypasses the browser recognition service. The worker fetches only same-origin model assets. The chat API receives text. Both paths use the same cart and confirmation rules. Tamil and Tanglish share the Tamil recognizer and a vocabulary of Tamil-script and Romanized food requests. Speech errors are possible, so the cart preview remains a separate step.
+
+Checkout, cancellation, repeated silence, a stop command, a hidden tab or manual stop ends the session, releases the microphone and terminates the worker. The [browser test](tests/voice-browser.js) checks turn taking with simulated speech interfaces. The [audio test](tests/microphone.js) drives Chrome’s virtual microphone with a WAV through real capture, local inference and the chat API. Neither measures physical microphone or speaker quality.
 
 For a nearby search, Genie asks for a neighbourhood and uses the saved city. The public [magicpin directory](https://magicpin.in/india/Bangalore/Koramangala/Restaurant/) receives the locality and optional food category. The app does not send saved addresses, account data or profile allergens. Only structured listing and menu fields are considered. The server restricts links to that directory, rejects redirects, and limits response size and time. It ranks local listings by stated restaurant rating, checks up to two menus and prioritizes popular items within budget. It never infers a dish-specific star rating. Unknown availability or diet details can limit results. For Jain or allergy restrictions it avoids recommending external dishes. Directory data has no order IDs, never enters the MCP commerce catalogue and cannot trigger cart updates. Recent successful reads can be reused for 15 minutes per instance.

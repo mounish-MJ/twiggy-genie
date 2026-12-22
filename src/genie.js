@@ -1,3 +1,4 @@
+import { normalizeSpeech } from './tanglish.js'
 import { restaurants, menu, normalize } from './commerce.js'
 import { discover, pitch } from './discovery.js'
 import { Fault } from './store.js'
@@ -62,7 +63,7 @@ function parse(s) {
     )
   }
   for (const m of s.matchAll(
-    /(tree nuts?|peanuts?|nuts?|milk|dairy|soy|gluten|eggs?|shellfish|fish|lactose|sesame)[ -](?:free|allergy|nahi)/g,
+    /(tree nuts?|peanuts?|nuts?|cashews?|almonds?|milk|dairy|soy|gluten|eggs?|shellfish|fish|lactose|sesame)[ -](?:free|allergy|nahi)/g,
   ))
     avoid.push(m[1])
   if (avoid.length) f.exclude_allergens = normalize(avoid)
@@ -431,7 +432,7 @@ async function turn(u, s, call, trace) {
   const f = parse(phrase)
   if (/\b(?:or|ya)\b/.test(phrase) && !change)
     return ask('Which of those options should I look for first?')
-  if (/\b(?:i am|i.m|i have|my)\b.*allerg|\ballergic\b/.test(s) && !f.exclude_allergens)
+  if (/\ballerg(?:y|ies|ic)\b/.test(s) && !f.exclude_allergens)
     return ask('Which allergen should I exclude?')
   if (/\bnon[ -]?veg/.test(phrase) && !['nonveg'].includes(u.profile.diet))
     return refuse('Your saved diet excludes meat. I haven’t changed your cart.')
@@ -575,7 +576,7 @@ async function turn(u, s, call, trace) {
 }
 export async function respond(user, message, trace) {
   const backup = structuredClone(user)
-  const s = message
+  const s = normalizeSpeech(message)
     .trim()
     .toLowerCase()
     .replace(/\b(mujhe|mere liye|please get me)\b/g, '')

@@ -12,3 +12,5 @@ await build({
   outfile: 'public/app.js',
   format: 'esm',
 })
+
+await import('./speech-model.js')

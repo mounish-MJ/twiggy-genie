@@ -63,9 +63,29 @@
           <div id="messages"></div>
         </div>
         <footer>
+          <div id="speechSettings">
+            <label
+              >Voice
+              <select id="speechLanguage" aria-label="Recognition language">
+                <option value="en">English</option>
+                <option value="ta">தமிழ் · Tamil</option>
+                <option value="mixed">Tanglish</option>
+              </select></label
+            >
+            <label title="Use Whisper on this device. First download is about 100 MB."
+              ><input type="checkbox" id="deviceOnly" />On-device speech</label
+            >
+          </div>
+          <div id="voiceHint" hidden>
+            On-device speech uses a one-time download of about 100 MB. Tamil replies need a Tamil system
+            voice.
+          </div>
+          <div id="voiceError" role="alert" hidden></div>
           <div id="voiceBar" hidden>
-            <div class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b></div>
-            <span role="status" id="voiceLabel"></span><button type="button">End voice chat</button>
+            <meter id="micLevel" min="0" max="1" value="0" aria-label="Microphone level"></meter>
+            <span role="status" id="voiceLabel"></span>
+            <button type="button" id="voiceAction" hidden>Listen now</button>
+            <button type="button" id="endVoice">End</button>
           </div>
           <form id="composer">
             <textarea

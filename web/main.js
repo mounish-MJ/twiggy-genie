@@ -342,7 +342,7 @@ async function send(message, spoken = false) {
         }
         bubble.after(actions)
         render()
-        if (talk.active) talk.speak(data.text, ['placed', 'cancelled', 'paused'].includes(data.type))
+        if (talk.active) talk.reply(data)
         else if (voice && window.speechSynthesis)
           window.speechSynthesis.speak(new SpeechSynthesisUtterance(data.text))
       }

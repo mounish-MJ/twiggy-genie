@@ -15,12 +15,18 @@ Open the site as a guest or use **Sign in → Create account**. Set your city, a
 Expand the tool trace. Review the price and arrival time before saying “yes”. To try edits, use a ₹1,500 budget, clear the cart and ask for “spicy paneer”, then “swap the paneer for something less spicy” and “make it two”. Try “track order”, “cancel my order” before preparation, or “my usual” after a previous order.
 
 - **Group orders** start with a dish in the cart. Select **Start group order**, copy the link and open it in a separate session. Only the host checks out.
-- **Talk** starts a hands-free conversation in supported browsers. Genie speaks, then listens for one turn. Final transcripts are sent automatically. Say “stop”, press Escape or tap **End voice chat** to stop. “Yes” after a preview can place a simulated order. The separate speaker button reads typed chat replies aloud. Browser speech services may process audio remotely.
+- **Talk** starts a hands-free conversation. Choose English, Tamil or Tanglish, tap Talk and allow the microphone. Wait for **Listening** or tap **Listen now** to skip the greeting. The meter shows incoming sound. Pause briefly or tap **Done** to finish a turn. Say “stop”, press Escape or tap **End** to leave. Final transcripts send automatically. “Yes” after a preview can place a simulated order.
 - **Explore restaurants near me** asks for an area in your saved city. Try Koramangala in Bengaluru. Genie checks [public neighbourhood listings](https://magicpin.in/india/Bangalore/Koramangala/Restaurant/) and restaurant menu pages, then links its source. It considers ratings, listed cuisines, popular items, dietary tags and prices. Third-party items are advice only. Ask for Twiggy options to switch back to ordering. If the directory is unavailable, rate-limited or missing a menu, Genie says what it could verify. Prices and availability can change.
 - **Hinglish** supports common phrases such as “mujhe kuch tikha chahiye”, “do paneer”, “meetha” and “haan”. Meal suggestions change with Indian local time.
 - On [mobile](docs/mobile.png), tap the shopping bag for your cart and preferences.
 
 Genie uses a deterministic natural-language planner with the official MCP client. It runs without an LLM key. Language coverage is bounded. It works best with one edit per turn. External MCP assistants can use their own models.
+
+### Voice and language
+
+Try “எனக்கு ஒரு மசாலா தோசை வேண்டும்” or “Enakku oru masala dosa order pannunga”. With a ₹1,500 budget, say “rendu pannunga” to change the quantity. Check the preview, then say “ஆமாம்” to approve or “வேண்டாம்” to decline. Tamil and Tanglish share Tamil speech recognition. Common prompts and previews use a Tamil system voice when available. Other replies and devices without that voice use English. Mixed-language transcription can miss words, especially dish names.
+
+Browser speech services may process audio remotely. Select **On-device speech** before starting to use local Whisper recognition from the first turn. Genie also switches to this path if the browser recognizer fails. The first use downloads about 100 MB of model and runtime files, which the browser can cache. On-device mode sends the transcript to Genie and keeps the audio in the browser. If the meter stays flat, check input selection and site permissions, close other calls and retry in a secure browser tab.
 
 ## Run locally
 
@@ -33,6 +39,8 @@ npm start
 ```
 
 Local data persists in `.local/twiggy.sqlite`. Run `npm run build` after changing the web JavaScript. The start script builds the browser bundle and copies both fonts. The app also supports `PORT` and `DB_FILE`.
+
+The first build needs network access and `tar`. [speech-model.js](speech-model.js) verifies pinned downloads of [Whisper Base ONNX](https://huggingface.co/onnx-community/whisper-base) and the [Transformers.js](https://github.com/huggingface/transformers.js) browser runtime. Generated assets stay out of Git.
 
 ## Get a test bearer
 
@@ -95,6 +103,15 @@ BASE_URL=https://twiggy-genie-mj.vercel.app npm run eval
 ```
 
 The default test and eval runs use a temporary in-memory SQLite database. Leave BLOB_READ_WRITE_TOKEN unset for local tests. Setting BASE_URL creates fresh users and simulated orders on that host. The local runner disables streamed word pacing. The live test includes network and storage time.
+
+The [language tests](tests/tanglish.test.js) cover mixed-script requests, follow-ups, refusals and constraints. To exercise real capture and inference using synthetic audio, run the following after building. Generating the samples requires macOS with Aman and Vani installed. You can also pass a 48 kHz mono WAV directly. The test stops at the preview and replaces speech playback so it cannot measure speaker quality.
+
+```sh
+python3 tests/make-audio.py /tmp/genie-wav
+node tests/microphone.js /tmp/genie-wav/english.wav en
+node tests/microphone.js /tmp/genie-wav/tamil.wav ta
+TEST_FALLBACK=1 node tests/microphone.js /tmp/genie-wav/mixed.wav mixed
+```
 
 **Live run on 22 December 2026** · [40 per-intent outcomes](docs/live-eval.txt)
 

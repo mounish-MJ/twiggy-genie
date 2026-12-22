@@ -5,3 +5,5 @@ node_modules/
 .git/
 docs/
 *.md
+public/models/
+public/speech/
