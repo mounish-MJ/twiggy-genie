@@ -92,6 +92,7 @@ try {
   await p.waitForSelector('#voiceBar', { state: 'hidden' })
   assert.equal(await p.locator('.order').count(), 1)
   await p.evaluate(() => {
+    window.restoreMicrophone = navigator.mediaDevices.getUserMedia
     navigator.mediaDevices.getUserMedia = async () => {
       throw new DOMException('Denied', 'NotAllowedError')
     }
@@ -104,6 +105,28 @@ try {
   await p.click('#voiceBack')
   assert.equal(await p.isVisible('#voiceBar'), false)
   assert.equal(await p.locator('.online, #sound').count(), 0)
+  // Mobile audio engines can remain suspended after granting permission.
+  await p.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = window.restoreMicrophone
+    const Original = window.AudioContext
+    window.AudioContext = class extends Original {
+      get state() {
+        return window.audioActivated ? super.state : 'suspended'
+      }
+      resume() {
+        return window.audioActivated ? super.resume() : new Promise(() => {})
+      }
+    }
+  })
+  await p.click('#mic')
+  await p.getByRole('button', { name: 'Start listening' }).waitFor()
+  await p.evaluate(() => {
+    window.audioActivated = true
+  })
+  await p.getByRole('button', { name: 'Start listening' }).click()
+  await p.getByRole('button', { name: 'Done', exact: true }).waitFor()
+  await p.click('#endVoice')
+  assert.equal(await p.evaluate(() => window.testStream.getAudioTracks()[0].readyState), 'ended')
 } finally {
   await browser.close()
   close()

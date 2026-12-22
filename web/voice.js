@@ -27,7 +27,8 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     quiet = 0,
     useDevice = false,
     modelReady = false
-  let approvalMessage
+  let approvalMessage,
+    playbackUnavailable = false
 
   language.value = localStorage.getItem('twiggySpeech') || 'en'
   offline.checked = localStorage.getItem('twiggyLocal') === 'true'
@@ -142,6 +143,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     if (!active) return
     const id = next()
     synth?.cancel()
+    playbackUnavailable = false
     setState(
       'speaking',
       'Genie is speaking',
@@ -156,7 +158,10 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       if (finish) return stop()
       timer = setTimeout(() => listen(id), 250)
     }
-    if (!synth || !window.SpeechSynthesisUtterance) return resume()
+    if (!synth || !window.SpeechSynthesisUtterance) {
+      playbackUnavailable = true
+      return resume()
+    }
     const line = (utterance = new SpeechSynthesisUtterance(
       text
         .replace(/\b1 × /g, 'One portion of ')
@@ -167,7 +172,12 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     ))
     line.lang = /[\u0B80-\u0BFF]/.test(text) ? 'ta-IN' : 'en-IN'
     if (line.lang === 'ta-IN' && tamilVoice()) line.voice = tamilVoice()
-    line.onend = line.onerror = resume
+    line.onend = resume
+    line.onerror = () => {
+      if (id !== epoch) return
+      playbackUnavailable = true
+      resume()
+    }
     if (!finish) {
       setAction('Listen now', () => {
         if (id === epoch) {
@@ -184,7 +194,10 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     playbackWatch = setInterval(() => {
       if (id !== epoch) return
       if (synth.speaking) playing = true
-      else if (playing || Date.now() - startedAt > 2200) resume()
+      else if (playing || Date.now() - startedAt > 2200) {
+        playbackUnavailable = !playing
+        resume()
+      }
     }, 250)
     stall = setTimeout(
       () => {
@@ -196,8 +209,10 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       Math.max(5500, Math.min(45000, text.length * 85 + 2000)),
     )
     try {
+      synth.resume?.()
       synth.speak(line)
     } catch {
+      playbackUnavailable = true
       resume()
     }
   }
@@ -284,6 +299,29 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       timer = setTimeout(() => listen(previous), 150)
       return
     }
+    if (context.state !== 'running') {
+      const id = next()
+      const audio = context
+      setState('connecting', 'Microphone ready', 'Tap Start listening to activate audio on this device.')
+      const activate = () => {
+        audio
+          .resume()
+          .then(() => {
+            if (id === epoch && audio.state === 'running') listen(id)
+          })
+          .catch(() => {})
+      }
+      setAction('Start listening', () => {
+        activate()
+        clearTimeout(stall)
+        stall = setTimeout(() => {
+          if (id === epoch)
+            stop('Your device has paused microphone audio. Close other calls and try again.')
+        }, 4000)
+      })
+      activate()
+      return
+    }
     const id = next()
     const track = stream?.getAudioTracks().find((t) => t.readyState === 'live')
     if (!track) return stop('Microphone disconnected. Reconnect it and try again.')
@@ -303,9 +341,11 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       setState(
         'listening',
         'Listening…',
-        useDevice && !modelReady
-          ? 'Speak now. On-device recognition will prepare in the background.'
-          : 'Speak naturally, then pause or tap Done.',
+        playbackUnavailable
+          ? 'The spoken reply could not play. Read it below, then speak again.'
+          : useDevice && !modelReady
+            ? 'Speak now. On-device recognition will prepare in the background.'
+            : 'Speak naturally, then pause or tap Done.',
       )
     }
     const fallback = () => {
@@ -444,6 +484,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     error.hidden = true
     active = true
     quiet = 0
+    playbackUnavailable = false
     useDevice = offline.checked || !Native
     button.ariaPressed = 'true'
     button.classList.add('active')
