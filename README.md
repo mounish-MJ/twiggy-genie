@@ -15,7 +15,8 @@ Open the site as a guest or use **Sign in → Create account**. Set your city, a
 Expand the tool trace. Review the price and arrival time before saying “yes”. To try edits, use a ₹1,500 budget, clear the cart and ask for “spicy paneer”, then “swap the paneer for something less spicy” and “make it two”. Try “track order”, “cancel my order” before preparation, or “my usual” after a previous order.
 
 - **Group orders** start with a dish in the cart. Select **Start group order**, copy the link and open it in a separate session. Only the host checks out.
-- **Voice** uses the microphone for editable dictation and the speaker for spoken replies in supported browsers. Review the transcript and send it. The app never sends a voice approval automatically.
+- **Talk** starts a hands-free conversation in supported browsers. Genie speaks, then listens for one turn. Final transcripts are sent automatically. Say “stop”, press Escape or tap **End voice chat** to stop. “Yes” after a preview can place a simulated order. The separate speaker button reads typed chat replies aloud. Browser speech services may process audio remotely.
+- **Explore restaurants near me** asks for an area in your saved city. Try Koramangala in Bengaluru. Genie checks [public neighbourhood listings](https://magicpin.in/india/Bangalore/Koramangala/Restaurant/) and restaurant menu pages, then links its source. It considers ratings, listed cuisines, popular items, dietary tags and prices. Third-party items are advice only. Ask for Twiggy options to switch back to ordering. If the directory is unavailable, rate-limited or missing a menu, Genie says what it could verify. Prices and availability can change.
 - **Hinglish** supports common phrases such as “mujhe kuch tikha chahiye”, “do paneer”, “meetha” and “haan”. Meal suggestions change with Indian local time.
 - On [mobile](docs/mobile.png), tap the shopping bag for your cart and preferences.
 
@@ -88,6 +89,8 @@ npm test
 npm run eval
 npm run build
 node tests/browser.js                    # installed Chrome required
+node tests/voice-browser.js              # simulated speech in a mobile viewport
+node tests/group-browser.js              # two isolated sessions
 BASE_URL=https://twiggy-genie-mj.vercel.app npm run eval
 ```
 
@@ -107,7 +110,7 @@ The default test and eval runs use a temporary in-memory SQLite database. Leave 
 
 **Five failures stayed in the denominator.** Intent 5 asks for ten paneer biryanis in Pune on ₹400. Pune has no biryani restaurant and even the cheapest ten across all cities cost ₹1,840. Genie explains the conflict and stops before checkout. Intents 15 and 29 request chicken biryani in Delhi and Pune. Intents 20 and 34 request desserts in Mumbai and Hyderabad. The requested categories are absent there. Genie asks before changing the dish or city. Intent 6 names a missing restaurant, so the separate integration suite directly retrieves the real injected R007 record.
 
-The [12 regression tests](tests/flow.test.js) cover authentication, all eight schemas, dietary filters, invalid mutations, expiry, concurrent placement, isolation, stale browser tabs, group permissions and multi-turn edits. One test uses six D0001 portions at ₹343 with a ₹3,000 budget. The first approval at ₹2,058 only rotates the ID. The second creates one order.
+The [12 commerce and chat regression tests](tests/flow.test.js) cover authentication, all eight schemas, dietary filters, invalid mutations, expiry, concurrent placement, isolation, stale browser tabs, group permissions and multi-turn edits. One test uses six D0001 portions at ₹343 with a ₹3,000 budget. The first approval at ₹2,058 only rotates the ID. The second creates one order. [Two more tests](tests/discovery.test.js) cover menu filtering and conversational follow-ups.
 
 ## Deployment
 

@@ -56,10 +56,17 @@
                 <div class="food"></div>
               </button>
             </div>
+            <button id="nearby" class="plain">
+              <i data-lucide="map-pin"></i>Explore restaurants near me
+            </button>
           </div>
           <div id="messages"></div>
         </div>
         <footer>
+          <div id="voiceBar" hidden>
+            <div class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b></div>
+            <span role="status" id="voiceLabel"></span><button type="button">End voice chat</button>
+          </div>
           <form id="composer">
             <textarea
               id="input"
@@ -69,8 +76,15 @@
               aria-label="Message Genie"
               required
             ></textarea>
-            <button class="icon" type="button" id="mic" title="Voice order" aria-label="Voice order">
-              <i data-lucide="mic"></i>
+            <button
+              class="talk"
+              type="button"
+              id="mic"
+              title="Hands-free voice chat. Spoken messages send automatically."
+              aria-pressed="false"
+              aria-label="Talk to Genie"
+            >
+              <i data-lucide="mic"></i>Talk
             </button>
             <button class="primary" aria-label="Send message"><i data-lucide="arrow-up"></i></button>
           </form>

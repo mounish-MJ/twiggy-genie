@@ -25,6 +25,8 @@ flowchart LR
 | [src/mcp.js](src/mcp.js) | Official SDK server, Streamable HTTP and local client |
 | [src/genie.js](src/genie.js) | Intent extraction, conversation state, ranking and tool planning |
 | [src/groups.js](src/groups.js) | Time-limited shared menu and add permission |
+| [src/discovery.js](src/discovery.js) | Public neighbourhood and menu discovery, separate from order tools |
+| [web/voice.js](web/voice.js) | Hands-free turn taking, speech synthesis and microphone lifecycle |
 | [web/main.js](web/main.js) | Chat, trace, voice, profiles, cart and tracking UI |
 
 ## Data model and isolation
@@ -60,3 +62,9 @@ The owner creates an invite after picking a restaurant. Its secret travels in th
 ## Limits and production trade-offs
 
 This is a demonstration with simulated orders and no payments. A private per-user document keeps concurrency and deployment simple. Long histories increase read and write size. A higher-volume service should paginate orders in a transactional database, use shared rate limits and expire unused guest records. Current throttling is per server instance. Browser sessions use local storage and a same-origin content security policy. Use test details only. Voice recognition availability and audio processing depend on the browser.
+
+## Spoken conversation and nearby advice
+
+The Talk control alternates speech playback and recognition. Recognition starts after playback ends, which keeps the microphone from approving Genie's own suggestions. A completed transcript goes through the same chat route as typed messages. Voice mode ends after checkout, cancellation, repeated silence, a stop command, a hidden tab or a manual stop. The [browser test](tests/voice-browser.js) replaces only the speech interfaces. It checks automatic turn taking and approval but cannot measure acoustic performance.
+
+For a nearby search, Genie asks for a neighbourhood and uses the saved city. The public [magicpin directory](https://magicpin.in/india/Bangalore/Koramangala/Restaurant/) receives the locality and optional food category. The app does not send saved addresses, account data or profile allergens. Only structured listing and menu fields are considered. The server restricts links to that directory, rejects redirects, and limits response size and time. It ranks local listings by stated restaurant rating, checks up to two menus and prioritizes popular items within budget. It never infers a dish-specific star rating. Unknown availability or diet details can limit results. For Jain or allergy restrictions it avoids recommending external dishes. Directory data has no order IDs, never enters the MCP commerce catalogue and cannot trigger cart updates. Recent successful reads can be reused for 15 minutes per instance.

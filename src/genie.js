@@ -1,4 +1,5 @@
 import { restaurants, menu, normalize } from './commerce.js'
+import { discover, pitch } from './discovery.js'
 import { Fault } from './store.js'
 import { withTools } from './mcp.js'
 
@@ -113,10 +114,179 @@ const summary = (c) =>
   ' · ' +
   c.eta_minutes +
   ' min'
-async function turn(u, s, call) {
+const restaurantRequest = (s) =>
+  /\b(restaurants?|dhabas?|cafes?|places? to eat|where (?:should|can) (?:i|we) eat|nearby places?|best places? to eat|where to eat|near me)\b/.test(
+    s,
+  )
+function locality(s) {
+  const match = s.match(
+    /(?:\b(?:in|around|near|at|from) )([a-z][a-z0-9 -]{1,38}?)(?:[,.]| for | serving | with | under | please|$)/i,
+  )
+  const place = (match?.[1] || '').trim()
+  return /^(?:here|me|my area|my locality|my neighbourhood|this area|the area|my location|my neighborhood|my place|my city|town)$/.test(
+    place,
+  )
+    ? ''
+    : place
+}
+function webAdvice(place) {
+  return reply('discovery', pitch(place), { place })
+}
+async function turn(u, s, call, trace) {
   const ctx = u.chat
   const pending = ctx.pending
   delete ctx.pending
+  const previous = ctx.followup
+  delete ctx.followup
+  const wantsAdvice = restaurantRequest(s) && !parse(s).restaurant_id && !/\btwiggy\b/.test(s)
+  const wantsLocal =
+    previous === 'online' &&
+    /^(yes|yes please|sure|ok|okay|show me|twiggy|try twiggy|show twiggy options)$/.test(s)
+  if (
+    previous === 'online' &&
+    ctx.place &&
+    !wantsLocal &&
+    /what (?:is|can|should|do|food)|menu|best dish|famous|popular|what.s good/.test(s)
+  ) {
+    ctx.followup = 'online'
+    const p = ctx.place
+    if (!p.dishes.length) return webAdvice(p)
+    const options = p.dishes.map((d) => d.name + ' for ₹' + d.price)
+    return reply(
+      'discovery',
+      p.name +
+        ' lists ' +
+        options.join(', ') +
+        '. ' +
+        (p.dishes[0].popular ? 'The first is on their popular menu. ' : '') +
+        'Would you like to compare Twiggy options?',
+      { place: p },
+    )
+  }
+  if (
+    previous === 'online' &&
+    !wantsLocal &&
+    /^(?:order (?:it|that|there|from there)|add (?:it|that)|the first one|option \d)$/.test(s)
+  ) {
+    ctx.followup = 'online'
+    return ask(
+      'That restaurant is outside Twiggy. Would you like to compare dishes available for delivery here?',
+    )
+  }
+  if (wantsLocal) {
+    const cuisine = ctx.place?.cuisine || ''
+    const match = cuisines.find((c) => cuisine.toLowerCase().includes(c))
+    s = 'show me ' + (match || 'lunch') + ' options'
+  }
+  if (!wantsLocal && previous === 'online' && ctx.place && s.includes(ctx.place.name.toLowerCase())) {
+    ctx.followup = 'online'
+    return webAdvice(ctx.place)
+  }
+  if (
+    !wantsLocal &&
+    !/^(no|stop|cancel|never mind|no thanks|nahi|clear cart)$/.test(s) &&
+    (wantsAdvice || (previous === 'area' && !/\b(order|twiggy|cart|track|cancel)\b/.test(s)))
+  ) {
+    const filters = wantsAdvice ? parse(s) : ctx.webFilters || {}
+    if (filters.exclude_allergens)
+      ctx.exclude = [...new Set([...(ctx.exclude || []), ...filters.exclude_allergens])]
+    if (filters.diet && ctx.diet !== 'jain') ctx.diet = filters.diet
+    if (filters.max_price) ctx.limit = Math.min(ctx.limit ?? Infinity, filters.max_price)
+    filters.exclude_allergens = ctx.exclude || []
+    filters.diet = ctx.diet
+    filters.max_price = ctx.limit
+    const area =
+      locality(s) ||
+      (previous === 'area' && !wantsAdvice
+        ? s.replace(/^(?:it.s |i.m in |my area is )/, '').replace(/ please$/, '')
+        : '')
+    if (
+      !area ||
+      !/^([a-z][a-z0-9 -]{1,38})$/.test(area) ||
+      /\d{5}|house|flat|apartment|building|phone|email|address/.test(area) ||
+      [
+        u.profile.city.toLowerCase(),
+        'bangalore',
+        'new delhi',
+        'here',
+        'nearby',
+        'yes',
+        'my area',
+      ].includes(area)
+    ) {
+      ctx.webFilters = filters
+      ctx.followup = 'area'
+      return ask(
+        'Which neighbourhood in ' +
+          u.profile.city +
+          ' should I check online? Just the area name is enough.',
+      )
+    }
+    delete ctx.options
+    delete ctx.place
+    const place = await discover(area, u.profile, filters).catch(() => null)
+    trace({
+      name: 'check_local_menus',
+      args: {},
+      ok: !!place,
+      summary: place ? 'magicpin · ' + place.rating + ' / 5' : 'No verified results',
+    })
+    ctx.followup = 'online'
+    if (!place)
+      return reply(
+        'discovery',
+        'I couldn’t verify a local menu online just now. Would you like my best-rated Twiggy picks in ' +
+          u.profile.city +
+          ' instead?',
+      )
+    ctx.place = place
+    return webAdvice(place)
+  }
+  if (
+    previous === 'preference' &&
+    /^(?:any restaurant|pick a restaurant|choose a restaurant)$/.test(s)
+  ) {
+    ctx.followup = 'area'
+    return ask('Which neighbourhood in ' + u.profile.city + ' should I check online?')
+  }
+  if (
+    !ctx.options &&
+    (/^(?:hi|hello|hey|hi genie|hey genie|hello genie|good morning|good afternoon|good evening)$/.test(
+      s,
+    ) ||
+      (/\b(?:order|hungry|eat|food delivery|bhook)\b/.test(s) &&
+        !Object.keys(parse(s)).length &&
+        !/\b(cancel|track|status|my usual|again|last|clear|show|view|preview|review|place|confirm|order now|reorder|breakfast|dinner|lunch|snack|surprise|recommend|from|anything|don't|not|never)\b/.test(
+          s,
+        )))
+  ) {
+    ctx.followup = 'preference'
+    return ask(
+      'Let’s find you something good. Do you have a restaurant in mind, or a dish you’re craving?',
+    )
+  }
+  if (
+    previous === 'preference' &&
+    /^(?:no|no preference|anything|you (?:pick|choose|decide)|suggest something|not sure|any|whatever|surprise me|no idea)$/.test(
+      s,
+    )
+  ) {
+    ctx.followup = 'flavour'
+    return ask(
+      'I can narrow it down. Would you prefer something spicy, something light, or a sweet treat?',
+    )
+  }
+  if (
+    ctx.options?.length &&
+    /^(?:order|add|give me|i.ll take) (?:the )?(?:first|second|third|fourth|option [1-4])(?: one)?(?: please)?$/.test(
+      s,
+    )
+  )
+    s = s.replace(/^(?:order|add|give me|i.ll take) /, '')
+  if (yes.test(s) && !pending && ctx.options?.length === 1) s = 'option 1'
+  if (yes.test(s) && !pending && ctx.options?.length) {
+    return ask('Which option should I add, the first or the second?')
+  }
   if (yes.test(s)) {
     if (!pending || pending !== u.preview?.confirmation_id)
       return ask('What would you like to review before ordering?')
@@ -179,8 +349,18 @@ async function turn(u, s, call) {
     return review()
   const current = await call('view_cart')
   const selected =
-    s.match(/^(?:option )?([1-4])$/)?.[1] ||
-    { first: 1, second: 2, third: 3, fourth: 4 }[s.replace(/^the | one$/g, '')]
+    s.match(
+      /^(?:(?:i.ll (?:take|have)|add|choose|order|give me) )?(?:option |number )?([1-4])(?: please)?$/,
+    )?.[1] ||
+    { one: 1, two: 2, three: 3, four: 4 }[
+      s.replace(/^(?:option|number) /, '').replace(/ please$/, '')
+    ] ||
+    { first: 1, second: 2, third: 3, fourth: 4 }[
+      s
+        .replace(/^(?:(?:i.ll (?:take|have)|add|choose|order|give me) )?(?:the )?/, '')
+        .replace(/ please$/, '')
+        .replace(/ one$/, '')
+    ]
   if (selected && ctx.options) {
     const id = ctx.options[selected - 1]
     if (!id) return ask('Which listed dish would you like?')
@@ -188,6 +368,8 @@ async function turn(u, s, call) {
     delete ctx.options
     return review()
   }
+  const browse = !!ctx.options && /what else|other options|more options/.test(s)
+  if (browse) s = 'show meal options'
   delete ctx.options
   const n = count(s) ?? ctx.requestedCount
   delete ctx.requestedCount
@@ -295,13 +477,11 @@ async function turn(u, s, call) {
   const fast = /fastest|quick|jaldi/.test(s)
   const choices = data.restaurants
     .flatMap((r) =>
-      r.dishes
-        .filter(matching)
-        .map((d) => ({
-          ...d,
-          shop: r.name,
-          score: mealBonus(d, s) + d.rating + r.rating * 0.4 - d.eta_minutes * 0.01,
-        })),
+      r.dishes.filter(matching).map((d) => ({
+        ...d,
+        shop: r.name,
+        score: mealBonus(d, s) + d.rating + r.rating * 0.4 - d.eta_minutes * 0.01,
+      })),
     )
     .filter((i) => !change || i.id !== target.id)
     .sort((a, b) =>
@@ -336,7 +516,17 @@ async function turn(u, s, call) {
         : ''
     return refuse(why + note + ' Would you like to try another dish?')
   }
-  if (/\b(show|list|options|suggest|browse|menu|find|recommend)\b/.test(s) && !s.includes('order')) {
+  if (
+    previous === 'preference' ||
+    previous === 'flavour' ||
+    wantsLocal ||
+    (/\b(?:show|list|options|suggest|browse|menu|find|recommend|best|what.s good|what can i|what should i|popular)\b/.test(
+      s,
+    ) &&
+      !s.includes('reorder') &&
+      !s.includes('order from')) ||
+    (f.restaurant_id && !f.query && !s.includes('order'))
+  ) {
     const options = choices
       .filter((x, i) => choices.findIndex((y) => y.name === x.name) === i)
       .slice(0, 4)
@@ -348,7 +538,31 @@ async function turn(u, s, call) {
       optionCount: quantity,
     })
     ctx.options = options.map((x) => x.id)
-    return reply('suggestions', 'Here are my picks. Which one would you like?', { options })
+    const first = options[0],
+      second = options[1]
+    const shop = data.restaurants.find((r) => r.id === first.restaurant_id)
+    const lead =
+      'I’d try ' +
+      first.name +
+      ' from ' +
+      first.shop +
+      '. It’s ₹' +
+      first.price +
+      ' and about ' +
+      first.eta_minutes +
+      ' minutes away. They serve ' +
+      shop.cuisine +
+      ' food, and this dish is rated ' +
+      first.rating +
+      ' out of 5. '
+    const next = second
+      ? 'Or try ' +
+        second.name +
+        ' at ₹' +
+        second.price +
+        '. Which sounds better, the first or the second?'
+      : 'Shall I add this dish?'
+    return reply('suggestions', lead + next, { options })
   }
   const pick = choices[0]
   await call('add_to_cart', {
@@ -369,7 +583,7 @@ export async function respond(user, message, trace) {
     .replace(/[.?!,]+$/, '')
     .replace(/\s+/g, ' ')
   try {
-    return await withTools(user, trace, (call) => turn(user, s, call))
+    return await withTools(user, trace, (call) => turn(user, s, call, trace))
   } catch (e) {
     if (!(e instanceof Fault)) throw e
     Object.assign(user, backup)

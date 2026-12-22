@@ -998,3 +998,111 @@ input {
 #messages {
   padding-bottom: 24px;
 }
+.talk {
+  border-radius: 22px;
+  color: #bc4008;
+  background: #fff0e5;
+  padding: 10px 15px;
+  font-size: 14px;
+  gap: 5px;
+}
+#composer .talk svg {
+  width: 18px;
+  height: 18px;
+}
+.talk:hover,
+.talk.active {
+  background: #ffdfcb;
+}
+#voiceBar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 11px 16px;
+  background: #fff3e9;
+  color: #983306;
+  font-size: 14px;
+  border-radius: 15px;
+}
+#voiceBar span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#voiceBar button {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.wave {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  height: 20px;
+}
+.wave b {
+  height: 7px;
+  width: 3px;
+  background: #f95619;
+  border-radius: 4px;
+  animation: wave 0.7s infinite alternate;
+}
+.wave b:nth-child(2) {
+  animation-delay: -0.4s;
+}
+.wave b:nth-child(3) {
+  animation-delay: -0.7s;
+}
+.wave b:nth-child(4) {
+  animation-delay: -0.2s;
+}
+@keyframes wave {
+  to {
+    height: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wave b {
+    animation: none;
+  }
+}
+@media (max-width: 600px) {
+  .talk {
+    font-size: 12px;
+    padding: 9px;
+    gap: 2px;
+  }
+}
+.menuLink {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  color: #aa400e;
+  text-decoration: none;
+}
+
+#nearby {
+  color: #bc4008;
+  font-size: 14px;
+  margin-top: 18px;
+  gap: 5px;
+}
+#nearby svg {
+  width: 16px;
+}
+#nearby:hover {
+  text-decoration: underline;
+}
+@media (max-height: 760px) {
+  #nearby {
+    margin-top: 8px;
+    font-size: 13px;
+  }
+  #welcome .chef {
+    width: 78px;
+  }
+  #picks {
+    margin-top: 16px;
+  }
+}

@@ -1,3 +1,4 @@
+import { conversation } from './voice.js'
 import {
   createIcons,
   MapPin,
@@ -112,6 +113,7 @@ async function http(path, body, method = body ? 'POST' : 'GET', events, signal) 
   }
 }
 function dialog(title, html) {
+  talk.stop()
   $('#modalTitle').textContent = title
   body.innerHTML = html + '<p class="error"></p>'
   if (!modal.open) modal.showModal()
@@ -120,7 +122,7 @@ function dialog(title, html) {
 function lock(value) {
   busy = value
   for (const el of document.querySelectorAll(
-    '#composer button, #messages button, #picks button, #basket button, #reset',
+    '#composer button, #messages button, #picks button, #nearby, #basket button, #reset',
   ))
     el.disabled = value
 }
@@ -214,6 +216,7 @@ function append(className, text = '') {
   return el
 }
 function reset() {
+  talk.stop()
   turn = null
   msgs.replaceChildren()
   $('#welcome').hidden = false
@@ -260,7 +263,8 @@ async function watch(order) {
     if (!controller.signal.aborted) notify('Live updates paused. Open Orders to refresh.')
   }
 }
-async function send(message) {
+async function send(message, spoken = false) {
+  if (!spoken) talk.stop()
   if (!message.trim() || busy || !state) return
   $('aside').classList.remove('open')
   modal.close()
@@ -314,6 +318,22 @@ async function send(message) {
                 ' min</button>',
             )
             .join('')
+        if (data.type === 'discovery') {
+          if (data.place) {
+            const source = document.createElement('a')
+            source.href = data.place.url
+            source.target = '_blank'
+            source.rel = 'noopener noreferrer'
+            source.className = 'outline menuLink'
+            source.textContent = 'See menu on magicpin ↗'
+            actions.append(source)
+          }
+          const local = document.createElement('button')
+          local.className = 'outline'
+          local.dataset.send = 'Show Twiggy options'
+          local.textContent = 'Show Twiggy options'
+          actions.append(local)
+        }
         if (data.order) {
           actions.innerHTML = orderHTML(data.order)
           if (['PLACED', 'ACCEPTED'].includes(data.order.status))
@@ -322,13 +342,15 @@ async function send(message) {
         }
         bubble.after(actions)
         render()
-        if (voice && window.speechSynthesis)
+        if (talk.active) talk.speak(data.text, ['placed', 'cancelled', 'paused'].includes(data.type))
+        else if (voice && window.speechSynthesis)
           window.speechSynthesis.speak(new SpeechSynthesisUtterance(data.text))
       }
       scroll()
     })
     if (!complete) throw Error('Connection lost. Review your cart and orders before retrying.')
   } catch (e) {
+    talk.stop()
     bubble.textContent = e.message
   } finally {
     lock(false)
@@ -452,9 +474,14 @@ $('#orders').onclick = async () => {
     notify(e.message)
   }
 }
-$('#mobileCart').onclick = () => $('aside').classList.add('open')
+$('#mobileCart').onclick = () => {
+  talk.stop()
+  $('aside').classList.add('open')
+}
 $('#closeCart').onclick = () => $('aside').classList.remove('open')
+$('#nearby').onclick = () => send('Best restaurants near me')
 $('#reset').onclick = async () => {
+  talk.stop()
   try {
     state = await http('new_chat', {})
     reset()
@@ -500,6 +527,7 @@ document.onclick = async (e) => {
   }
 }
 $('#sound').onclick = () => {
+  talk.stop()
   if (!window.speechSynthesis) return notify('Voice playback is unavailable in this browser.')
   voice = !voice
   window.speechSynthesis.cancel()
@@ -508,23 +536,21 @@ $('#sound').onclick = () => {
   icons()
   notify(voice ? 'Voice replies on' : 'Voice replies off')
 }
-$('#mic').onclick = () => {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
-  if (!Recognition) return notify('Voice input is unavailable. Try Chrome or type your request.')
-  const session = new Recognition()
-  session.lang = 'en-IN'
-  session.onresult = (e) => {
-    input.value = e.results[0][0].transcript
-    input.focus()
-  }
-  session.onstart = () => {
-    $('#mic').classList.add('active')
-    notify('Listening…')
-  }
-  session.onend = () => $('#mic').classList.remove('active')
-  session.onerror = () => notify('Couldn’t hear you. Check microphone access or type your request.')
-  session.start()
-}
+const talk = conversation({
+  button: $('#mic'),
+  bar: $('#voiceBar'),
+  label: $('#voiceLabel'),
+  input,
+  send,
+  notify,
+  canStart: () => !!state && !busy && !modal.open,
+  greeting: () =>
+    turn
+      ? 'Here’s the current preview. ' +
+        (msgs.querySelector('.answer:last-child .bubble')?.textContent ||
+          'Would you like to review your cart?')
+      : 'Hi, I’m Genie. I’ll send what you say automatically. Say stop to end. What can I help you find today?',
+})
 const h = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit' }).format(
   new Date(),
 )
