@@ -1,0 +1,7 @@
+.local/
+.env*
+tests/
+node_modules/
+.git/
+docs/
+*.md

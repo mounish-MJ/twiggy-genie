@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Twiggy Genie · Your food assistant</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/" class="brand"><img src="/mark.svg" alt="" />Twiggy</a>
+        <button id="location" class="plain">
+          <i data-lucide="map-pin"></i><span id="city">Bengaluru</span><i data-lucide="chevron-down"></i>
+        </button>
+        <div class="spacer"></div>
+        <button class="plain" id="orders"><i data-lucide="receipt-text"></i><span>Orders</span></button>
+        <button class="plain" id="mobileCart" aria-label="View cart">
+          <i data-lucide="shopping-bag"></i><b id="count">0</b>
+        </button>
+        <button id="login" class="outline"><i data-lucide="user-round"></i><span>Sign in</span></button>
+      </nav>
+    </header>
+    <main>
+      <section class="panel chat">
+        <div class="bar">
+          <div class="spark"><i data-lucide="sparkles"></i></div>
+          <h2>Genie</h2>
+          <span class="online">Online</span>
+          <div class="spacer"></div>
+          <button class="icon" id="sound" aria-label="Read replies aloud" title="Read replies aloud">
+            <i data-lucide="volume-x"></i>
+          </button>
+          <button class="outline" id="reset"><i data-lucide="square-pen"></i>New chat</button>
+        </div>
+        <div id="feed" aria-live="polite">
+          <div id="welcome">
+            <img class="chef" src="/genie.png" alt="Genie waving hello" />
+            <h1>What are you <em>craving?</em></h1>
+            <p>Tell me what you’re in the mood for. I’ll find it and build your cart.</p>
+            <div id="picks">
+              <button data-pick="Order something spicy under ₹300">
+                <strong>Something spicy</strong><span>Under ₹300</span
+                ><i data-lucide="arrow-up-right"></i>
+                <div class="food"></div>
+              </button>
+              <button data-pick="Find me a light lunch">
+                <strong>Light &amp; fresh</strong><span id="meal">Lunch ideas</span
+                ><i data-lucide="arrow-up-right"></i>
+                <div class="food"></div>
+              </button>
+              <button data-pick="Order a dessert under ₹200">
+                <strong>Sweet treats</strong><span>Under ₹200</span><i data-lucide="arrow-up-right"></i>
+                <div class="food"></div>
+              </button>
+            </div>
+          </div>
+          <div id="messages"></div>
+        </div>
+        <footer>
+          <form id="composer">
+            <textarea
+              id="input"
+              rows="1"
+              maxlength="600"
+              placeholder="Ask Genie for a dish, cuisine, or craving…"
+              aria-label="Message Genie"
+              required
+            ></textarea>
+            <button class="icon" type="button" id="mic" title="Voice order" aria-label="Voice order">
+              <i data-lucide="mic"></i>
+            </button>
+            <button class="primary" aria-label="Send message"><i data-lucide="arrow-up"></i></button>
+          </form>
+          <small><i data-lucide="shield-check"></i>Genie will always ask before placing an order.</small>
+        </footer>
+      </section>
+      <aside>
+        <section class="panel cart">
+          <div class="sideTitle">
+            <i data-lucide="shopping-bag"></i>
+            <h2>Your cart</h2>
+            <span id="badge">0 items</span
+            ><button id="closeCart" class="icon" aria-label="Close cart"><i data-lucide="x"></i></button>
+          </div>
+          <div id="basket"></div>
+        </section>
+        <section class="panel prefs">
+          <div class="sideTitle">
+            <i data-lucide="sliders-horizontal"></i>
+            <h2>Preferences</h2>
+            <button class="plain edit" id="preferences"><i data-lucide="pencil"></i>Edit</button>
+          </div>
+          <div id="settings"></div>
+        </section>
+      </aside>
+    </main>
+    <dialog>
+      <div class="sideTitle">
+        <h2 id="modalTitle"></h2>
+        <button id="close" aria-label="Close" class="icon"><i data-lucide="x"></i></button>
+      </div>
+      <div id="modalBody"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
