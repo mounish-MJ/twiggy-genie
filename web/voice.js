@@ -1,81 +1,122 @@
 import { spokenReply } from './spoken.js'
-// The microphone is acquired on the button gesture. Only feed audio to the
-// transcriber while listening, never during playback or an order request.
+
 export function conversation({ button, bar, label, input, send, notify, canStart, greeting }) {
   const Native = window.SpeechRecognition || window.webkitSpeechRecognition
   const synth = window.speechSynthesis
   const language = document.querySelector('#speechLanguage')
+  const offline = document.querySelector('#deviceOnly')
   const meter = document.querySelector('#micLevel')
+  const stage = document.querySelector('.voice-stage')
   const action = document.querySelector('#voiceAction')
   const end = document.querySelector('#endVoice')
+  const back = document.querySelector('#voiceBack')
   const error = document.querySelector('#voiceError')
-  const offline = document.querySelector('#deviceOnly')
-  let stream, context, capture, session, worker, utterance, timer, stall
+  const hint = document.querySelector('#voiceHint')
+  const transcript = document.querySelector('#voiceTranscript')
+  const replyText = document.querySelector('#voiceReplyText')
+  const approval = document.querySelector('#voiceApproval')
+  const approve = document.querySelector('#voiceApprove')
+  const decline = document.querySelector('#voiceDecline')
+  const tamil = () => language.value !== 'en'
+  const tamilVoice = () => tamil() && synth?.getVoices?.().find((v) => /^ta(-|_|$)/i.test(v.lang))
+
+  let stream, context, capture, onFrame, session, worker, utterance
+  let timer, stall, recognitionWatch, playbackWatch
   let active = false,
     epoch = 0,
     quiet = 0,
-    useDevice = false
-  const tamil = () => language.value !== 'en'
-  const tamilVoice = () => tamil() && synth?.getVoices?.().find((v) => /^ta(-|_|$)/i.test(v.lang))
-  const setMode = () => {
-    document.querySelector('#voiceHint').hidden = !offline.checked && !tamil()
-  }
+    useDevice = false,
+    modelReady = false
+  let approvalMessage
+
   language.value = localStorage.getItem('twiggySpeech') || 'en'
   offline.checked = localStorage.getItem('twiggyLocal') === 'true'
-  setMode()
-  language.onchange = () => {
-    localStorage.twiggySpeech = language.value
-    stop()
-    setMode()
+
+  function setState(state, title, detail = '') {
+    bar.dataset.state = state
+    if (label.textContent !== title) label.textContent = title
+    if (hint.textContent !== detail) hint.textContent = detail
+    const locked = ['connecting', 'thinking', 'loading', 'speaking'].includes(state)
+    language.disabled = offline.disabled = locked
+    approve.disabled = decline.disabled = ['connecting', 'thinking', 'loading'].includes(state)
   }
-  offline.onchange = () => {
-    localStorage.twiggyLocal = String(offline.checked)
-    stop()
-    setMode()
+  function level(value) {
+    meter.value = value
+    stage.style.setProperty('--level', value.toFixed(2))
   }
+  function setAction(text, handler) {
+    action.hidden = !handler
+    action.textContent = text || ''
+    action.onclick = handler || null
+  }
+  function clearApproval() {
+    approvalMessage = null
+    approval.hidden = true
+  }
+  function showTranscript(text) {
+    transcript.hidden = !text
+    transcript.textContent = text ? 'You · ' + text : ''
+  }
+  function abortRecognition() {
+    const previous = session
+    session = null
+    try {
+      previous?.abort()
+    } catch {}
+  }
+  // Invalidate callbacks from an earlier turn before muting capture or cancelling playback.
   function next() {
     ++epoch
     clearTimeout(timer)
     clearTimeout(stall)
-    if (capture) capture.port.onmessage = null
+    clearTimeout(recognitionWatch)
+    clearInterval(playbackWatch)
+    onFrame = null
     if (stream) for (const t of stream.getAudioTracks()) t.enabled = false
-    const previous = session
-    session = null
-    previous?.abort()
+    abortRecognition()
     utterance = null
-    meter.value = 0
-    action.hidden = true
+    level(0)
+    setAction()
     return epoch
   }
-  function stop(reason = '') {
-    if (!active) return
+  function release() {
     active = false
     next()
     synth?.cancel()
     stream?.getTracks().forEach((t) => t.stop())
     stream = null
+    capture?.disconnect()
     context?.close().catch(() => {})
     context = capture = null
     worker?.terminate()
     worker = null
+    modelReady = false
     button.ariaPressed = 'false'
     button.classList.remove('active')
-    bar.hidden = true
-    if (reason) {
-      error.hidden = false
-      error.textContent = reason
-    }
   }
+  function stop(reason = '') {
+    if (active) release()
+    if (reason && bar.open) {
+      clearApproval()
+      error.textContent = reason
+      error.hidden = false
+      setState('error', 'Let’s try again', 'Check your input device or switch recognition mode.')
+      setAction('Try again', start)
+      return
+    }
+    if (bar.open) bar.close()
+  }
+
   function retry() {
     if (++quiet >= 2)
-      return stop('No speech detected. Check your microphone input and tap Talk to retry.')
-    speak(
-      tamilVoice()
-        ? 'சரியாகக் கேட்கவில்லை. மறுபடியும் சொல்ல முடியுமா?'
-        : 'I missed that. Could you say it once more?',
-    )
+      return stop('I couldn’t hear speech. Check your microphone and try speaking closer to it.')
+    next()
+    const id = epoch
+    setState('listening', 'I’m listening', 'I missed that. Try saying it again, or tap Done.')
+    timer = setTimeout(() => listen(id), 300)
   }
   function deliver(text) {
+    if (!active || !canStart()) return
     text = text.trim()
     if (!text || /^[(\[]|^(thank you for watching|thanks for watching|music|subtitles)/i.test(text))
       return retry()
@@ -83,19 +124,37 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       return stop()
     quiet = 0
     next()
-    label.textContent = 'Genie is checking…'
+    synth?.cancel()
+    clearApproval()
+    showTranscript(text)
+    replyText.textContent = ''
+    setState('thinking', 'Checking for you…', 'Genie is working on your request.')
     send(text, true)
   }
+  approve.onclick = () => {
+    if (approvalMessage && canStart()) deliver('Yes')
+  }
+  decline.onclick = () => {
+    if (approvalMessage && canStart()) deliver('No')
+  }
+
   function speak(text, finish = false) {
     if (!active) return
     const id = next()
     synth?.cancel()
-    label.textContent = 'Genie is speaking'
-    const resume = () => {
-      if (id !== epoch) return
+    setState(
+      'speaking',
+      'Genie is speaking',
+      finish ? 'Review the details in your chat.' : 'I’ll listen again when I finish.',
+    )
+    let completed = false
+    function resume() {
+      if (id !== epoch || completed) return
+      completed = true
       clearTimeout(stall)
+      clearInterval(playbackWatch)
       if (finish) return stop()
-      timer = setTimeout(() => listen(id), 300)
+      timer = setTimeout(() => listen(id), 250)
     }
     if (!synth || !window.SpeechSynthesisUtterance) return resume()
     const line = (utterance = new SpeechSynthesisUtterance(
@@ -108,66 +167,116 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     ))
     line.lang = /[\u0B80-\u0BFF]/.test(text) ? 'ta-IN' : 'en-IN'
     if (line.lang === 'ta-IN' && tamilVoice()) line.voice = tamilVoice()
-    line.onend = resume
-    line.onerror = resume
+    line.onend = line.onerror = resume
     if (!finish) {
-      action.hidden = false
-      action.textContent = 'Listen now'
-      action.onclick = () => {
+      setAction('Listen now', () => {
         if (id === epoch) {
+          // Advance the epoch before cancelling so onend cannot restart an old turn.
+          const fresh = next()
           synth.cancel()
-          listen(id)
+          listen(fresh)
         }
-      }
+      })
     }
-    // Some engines never emit onend if playback is interrupted.
+    // Safari and some mobile speech engines omit end events or silently fail to start.
+    const startedAt = Date.now()
+    let playing = false
+    playbackWatch = setInterval(() => {
+      if (id !== epoch) return
+      if (synth.speaking) playing = true
+      else if (playing || Date.now() - startedAt > 2200) resume()
+    }, 250)
     stall = setTimeout(
       () => {
-        if (epoch === id) {
+        if (id === epoch) {
           synth.cancel()
           resume()
         }
       },
-      Math.max(7000, text.length * 100 + 2500),
+      Math.max(5500, Math.min(45000, text.length * 85 + 2000)),
     )
-    synth.resume?.()
-    synth.speak(utterance)
+    try {
+      synth.speak(line)
+    } catch {
+      resume()
+    }
   }
+
+  function ensureWorker() {
+    if (worker) return worker
+    worker = new Worker('/transcribe.js', { type: 'module' })
+    worker.onerror = () => {
+      if (!active) return
+      worker?.terminate()
+      worker = null
+      modelReady = false
+      if (bar.dataset.state === 'loading')
+        stop('The speech model could not start. Try browser recognition or reload and retry.')
+    }
+    worker.onmessage = ({ data }) => {
+      if (!active || (data.id !== 'warm' && data.id !== epoch)) return
+      if (data.ready) modelReady = true
+      if (data.id === 'warm') {
+        if (bar.dataset.state === 'listening' && data.progress != null)
+          hint.textContent = 'Preparing on-device recognition · ' + Math.min(100, data.progress) + '%'
+        return
+      }
+      if (data.error) return stop(data.error)
+      if (data.progress != null)
+        setState(
+          'loading',
+          'Preparing speech · ' + Math.min(100, data.progress) + '%',
+          'First-use download. Your audio is ready.',
+        )
+      if (data.ready) setState('loading', 'Understanding your words…', 'Transcribing on this device.')
+      if (typeof data.text === 'string') deliver(data.text)
+    }
+    return worker
+  }
+  function warmModel() {
+    if (worker) return
+    try {
+      ensureWorker().postMessage({ id: 'warm' })
+    } catch {}
+  }
+
   function transcribe(frames) {
     const id = next()
     if (!frames.length) return retry()
-    const samples = new Float32Array(frames.length * 2048)
-    frames.forEach((x, i) => samples.set(x, i * 2048))
+    const length = frames.reduce((n, frame) => n + frame.length, 0)
+    const samples = new Float32Array(length)
+    let offset = 0
+    for (const frame of frames) {
+      samples.set(frame, offset)
+      offset += frame.length
+    }
     const ratio = context.sampleRate / 16000
     const audio = new Float32Array(Math.floor(samples.length / ratio))
     for (let i = 0; i < audio.length; i++) {
-      const start = Math.floor(i * ratio),
-        end = Math.max(start + 1, Math.floor((i + 1) * ratio))
+      const start = Math.floor(i * ratio)
+      const end = Math.max(start + 1, Math.floor((i + 1) * ratio))
       let sum = 0
       for (let j = start; j < end; j++) sum += samples[j]
       audio[i] = sum / (end - start)
     }
-    label.textContent = 'Loading speech model · up to 100 MB…'
-    worker ??= new Worker('/transcribe.js', { type: 'module' })
-    worker.onerror = () => {
-      if (id === epoch) stop('The speech model could not start. Reload and try again.')
-    }
-    worker.onmessage = ({ data }) => {
-      if (data.id !== epoch) return
-      if (data.error) return stop(data.error)
-      if (data.progress != null)
-        label.textContent =
-          data.progress >= 100
-            ? 'Starting speech model…'
-            : 'Loading speech model · ' + data.progress + '%'
-      if (data.ready) label.textContent = 'Transcribing on device…'
-      if (typeof data.text === 'string') deliver(data.text)
+    setState(
+      'loading',
+      modelReady ? 'Understanding your words…' : 'Preparing speech…',
+      modelReady
+        ? 'Transcribing on this device.'
+        : 'The first download may take a minute (about 100 MB).',
+    )
+    try {
+      ensureWorker().postMessage({ id, audio, language: tamil() ? 'tamil' : 'english' }, [audio.buffer])
+    } catch {
+      return stop('On-device recognition is unavailable. Try browser recognition.')
     }
     stall = setTimeout(() => {
-      if (id === epoch) stop('Speech model timed out. Check your connection, then retry.')
-    }, 120000)
-    worker.postMessage({ id, audio, language: tamil() ? 'tamil' : 'english' }, [audio.buffer])
+      if (id === epoch)
+        stop('Speech recognition timed out. Try a stable connection or browser recognition.')
+    }, 180000)
   }
+
   function listen(previous) {
     if (!active || previous !== epoch) return
     if (document.hidden) return stop()
@@ -176,67 +285,85 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       return
     }
     const id = next()
-    if (!stream?.getAudioTracks().some((t) => t.readyState === 'live'))
-      return stop('Microphone disconnected. Reconnect it and tap Talk.')
-    stream.getAudioTracks().forEach((t) => (t.enabled = true))
+    const track = stream?.getAudioTracks().find((t) => t.readyState === 'live')
+    if (!track) return stop('Microphone disconnected. Reconnect it and try again.')
+    track.enabled = true
     context.resume().catch(() => {})
+    capture?.port?.postMessage('reset')
     let frames = [],
       started = false,
       voiced = 0,
       silence = 0,
-      finished = false,
+      noise = 0.0015
+    let finished = false,
       heard = ''
     const valid = () => id === epoch && active
+
+    function listeningTitle() {
+      setState(
+        'listening',
+        'Listening…',
+        useDevice && !modelReady
+          ? 'Speak now. On-device recognition will prepare in the background.'
+          : 'Speak naturally, then pause or tap Done.',
+      )
+    }
     const fallback = () => {
       if (!valid()) return
+      clearTimeout(recognitionWatch)
+      abortRecognition()
       useDevice = true
       if (finished) return voiced >= 0.16 ? transcribe(frames) : retry()
-      label.textContent = started ? 'Hearing you…' : 'Listening on device…'
+      warmModel()
+      if (!started) listeningTitle()
     }
     const finish = () => {
       if (!valid() || finished) return
       finished = true
-      capture.port.onmessage = null
-      action.hidden = true
-      meter.value = 0
+      onFrame = null
+      setAction()
+      level(0)
       clearTimeout(timer)
+      clearTimeout(recognitionWatch)
       if (useDevice || !session) return voiced >= 0.16 ? transcribe(frames) : retry()
-      label.textContent = 'Transcribing…'
+      setState('loading', 'Understanding your words…', 'Waiting for the final transcript.')
       try {
         session.stop()
       } catch {
-        session = null
-        fallback()
-        return
+        return fallback()
       }
       timer = setTimeout(() => {
         if (valid()) voiced >= 0.16 ? transcribe(frames) : retry()
-      }, 1700)
+      }, 2200)
     }
-    label.textContent = 'Listening…'
-    action.hidden = false
-    action.textContent = 'Done'
-    action.onclick = finish
-    capture.port.onmessage = ({ data }) => {
+    listeningTitle()
+    setAction('Done', finish)
+    if (useDevice) warmModel()
+    onFrame = (data) => {
       if (!valid() || finished) return
       frames.push(data)
       let energy = 0
       for (const x of data) energy += x * x
       const rms = Math.sqrt(energy / data.length)
-      meter.value = Math.min(1, rms * 12)
+      level(Math.min(1, Math.sqrt(rms) * 3))
       const dt = data.length / context.sampleRate
-      if (rms > 0.009) {
+      if (rms > Math.max(0.004, noise * 3)) {
         voiced += dt
         silence = 0
-      } else silence += dt
-      if (voiced >= 0.1 && !started) {
-        started = true
-        if (!heard) label.textContent = 'Hearing you…'
+      } else {
+        silence += dt
+        if (!started) noise = Math.min(0.012, noise * 0.96 + rms * 0.04)
       }
-      if (!started && frames.length > 1 / dt) frames.shift()
-      if (started && silence >= 1.2) finish()
+      if (voiced >= 0.12 && !started) {
+        started = true
+        clearTimeout(timer)
+        timer = setTimeout(finish, 25000)
+        setState('listening', 'Hearing you…', 'Pause when you’re finished.')
+      }
+      if (!started && frames.length > 1.2 / dt) frames.shift()
+      if (started && silence >= 1.5) finish()
     }
-    timer = setTimeout(finish, 15000)
+    timer = setTimeout(finish, 22000)
     if (!useDevice) {
       let mic
       try {
@@ -245,59 +372,90 @@ export function conversation({ button, bar, label, input, send, notify, canStart
         return fallback()
       }
       mic.lang = tamil() ? 'ta-IN' : 'en-IN'
-      mic.onstart = () => {
-        if (valid()) label.textContent = 'Listening…'
-      }
       mic.interimResults = true
       mic.continuous = false
+      mic.onstart = () => {
+        if (valid()) clearTimeout(recognitionWatch)
+      }
+      mic.onaudiostart = mic.onstart
       mic.onresult = (e) => {
         if (!valid() || session !== mic) return
+        clearTimeout(recognitionWatch)
         const results = Array.from(e.results)
         heard = results
           .map((r) => r[0].transcript)
           .join(' ')
           .trim()
-        if (heard) label.textContent = heard
+        if (heard) showTranscript(heard)
         if (results.length && results.every((r) => r.isFinal) && heard) deliver(heard)
       }
-      mic.onerror = () => {
-        if (valid() && session === mic) {
-          session = null
-          fallback()
-        }
+      mic.onerror = mic.onend = () => {
+        if (valid() && session === mic) fallback()
       }
-      mic.onend = () => {
-        if (!valid() || session !== mic) return
-        session = null
-        // An interim transcript is only for display. Recheck buffered audio on device.
-        fallback()
-      }
+      recognitionWatch = setTimeout(() => {
+        if (valid() && session === mic) fallback()
+      }, 3500)
       try {
-        mic.start()
+        // Chromium can recognize the same track used by Web Audio, avoiding a competing capture.
+        // Earlier implementations accept no argument.
+        try {
+          mic.start(track)
+        } catch (e) {
+          if (!(e instanceof TypeError)) throw e
+          mic.start()
+        }
       } catch {
-        session = null
         fallback()
       }
     }
   }
-  button.onclick = async () => {
-    if (active) return stop()
+
+  async function attachCapture(audio, mic) {
+    const source = audio.createMediaStreamSource(mic)
+    if (audio.audioWorklet && window.AudioWorkletNode) {
+      try {
+        await audio.audioWorklet.addModule('/capture.js')
+        const node = new AudioWorkletNode(audio, 'voice-capture')
+        node.port.onmessage = ({ data }) => onFrame?.(data)
+        source.connect(node)
+        node.connect(audio.destination)
+        return node
+      } catch {
+        // A legacy Safari audio engine can still supply capture frames.
+      }
+    }
+    const node = audio.createScriptProcessor(2048, 1, 1)
+    node.onaudioprocess = (e) => onFrame?.(new Float32Array(e.inputBuffer.getChannelData(0)))
+    source.connect(node)
+    node.connect(audio.destination)
+    return node
+  }
+
+  async function start() {
     if (!canStart()) return notify('Wait for Genie to finish, then tap Talk.')
     if (input.value.trim()) return notify('Send or clear your draft before starting voice chat.')
+    if (active) release()
+    if (!bar.open) {
+      showTranscript('')
+      replyText.textContent = greeting()
+      clearApproval()
+      bar.showModal()
+    }
     error.hidden = true
     active = true
     quiet = 0
     useDevice = offline.checked || !Native
-    bar.hidden = false
     button.ariaPressed = 'true'
     button.classList.add('active')
-    label.textContent = 'Allow microphone access…'
     const id = next()
+    setState('connecting', 'Connecting microphone…', 'Allow microphone access if your browser asks.')
     try {
       if (!navigator.mediaDevices?.getUserMedia)
-        return stop('Use an HTTPS tab in Chrome or Safari to enable the microphone.')
-      const audio = (context = new AudioContext())
-      const unlocked = audio.resume()
+        return stop('Open the app in a secure Chrome or Safari tab to enable the microphone.')
+      const Audio = window.AudioContext || window.webkitAudioContext
+      if (!Audio) return stop('This browser does not support microphone audio capture.')
+      const audio = (context = new Audio())
+      const unlocked = audio.resume().catch(() => {})
       const mic = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
@@ -306,51 +464,67 @@ export function conversation({ button, bar, label, input, send, notify, canStart
         return
       }
       stream = mic
-      stream.getTracks().forEach((t) => {
+      stream.getAudioTracks().forEach((t) => {
         t.enabled = false
         t.onended = () => {
-          if (stream === mic) stop('Microphone disconnected. Tap Talk to reconnect.')
+          if (stream === mic) stop('Microphone disconnected. Reconnect and try again.')
         }
       })
-      await unlocked
-      await audio.audioWorklet.addModule('/capture.js')
+      await Promise.race([unlocked, new Promise((resolve) => setTimeout(resolve, 1500))])
       if (id !== epoch) return
-      const source = audio.createMediaStreamSource(mic)
-      capture = new AudioWorkletNode(audio, 'voice-capture')
-      source.connect(capture)
-      capture.connect(audio.destination)
-      const intro = greeting()
-      speak(
-        tamilVoice() && intro.startsWith('Hi,')
-          ? language.value === 'mixed'
-            ? 'வணக்கம்! நான் Genie. நீங்க பேசுவது தானாக அனுப்பப்படும். என்ன order பண்ணலாம்?'
-            : 'வணக்கம்! நான் ஜீனி. நீங்கள் பேசுவது தானாக அனுப்பப்படும். என்ன சாப்பிட விரும்புகிறீர்கள்?'
-          : intro,
-      )
+      const node = await attachCapture(audio, mic)
+      if (id !== epoch) {
+        node.disconnect()
+        return
+      }
+      capture = node
+      // Open directly into a listening turn. Playback is reserved for responses.
+      listen(id)
     } catch (e) {
       if (id !== epoch) return
       stop(
         e.name === 'NotAllowedError'
-          ? 'Microphone blocked. Allow microphone access in the site and device settings, then tap Talk.'
+          ? 'Microphone access is blocked. Allow the microphone in your browser and device settings.'
           : e.name === 'NotFoundError'
             ? 'No microphone found. Connect an input device and try again.'
-            : 'Microphone unavailable. Close other calls and try again in Chrome.',
+            : 'Microphone unavailable. Check your input device, close other calls and try again.',
       )
     }
   }
-  end.onclick = () => stop()
+
+  function changeMode() {
+    localStorage.twiggySpeech = language.value
+    localStorage.twiggyLocal = String(offline.checked)
+    if (!active) return
+    quiet = 0
+    useDevice = offline.checked || !Native
+    showTranscript('')
+    listen(next())
+  }
+  language.onchange = offline.onchange = changeMode
+  button.onclick = () => (active ? stop() : start())
+  end.onclick = back.onclick = () => stop()
+  bar.addEventListener('cancel', (e) => {
+    e.preventDefault()
+    stop()
+  })
+  bar.addEventListener('close', () => {
+    if (active && !bar.open) release()
+  })
   input.addEventListener('input', () => stop())
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stop()
   })
   window.addEventListener('pagehide', () => stop())
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') stop()
-  })
   return {
     stop,
-    speak,
     reply(result) {
+      replyText.textContent = result.text
+      if (['preview', 'second'].includes(result.type)) {
+        approvalMessage = result.type
+        approve.textContent = result.type === 'second' ? 'Confirm again' : 'Yes, place order'
+        approval.hidden = false
+      } else clearApproval()
       speak(
         spokenReply(result, tamilVoice() ? language.value : 'en'),
         ['placed', 'cancelled', 'paused'].includes(result.type),

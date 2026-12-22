@@ -3,6 +3,9 @@ class VoiceCapture extends AudioWorkletProcessor {
     super()
     this.frames = new Float32Array(2048)
     this.index = 0
+    this.port.onmessage = ({ data }) => {
+      if (data === 'reset') this.index = 0
+    }
   }
   process(inputs) {
     const channel = inputs[0]?.[0]

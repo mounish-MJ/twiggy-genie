@@ -7,11 +7,11 @@ import {
   ShoppingBag,
   UserRound,
   Sparkles,
-  VolumeX,
-  Volume2,
+  AudioLines,
+  Languages,
+  MessageCircle,
   SquarePen,
   ArrowUpRight,
-  Mic,
   ArrowUp,
   ShieldCheck,
   X,
@@ -34,11 +34,11 @@ const icons = () =>
       ShoppingBag,
       UserRound,
       Sparkles,
-      VolumeX,
-      Volume2,
+      AudioLines,
+      Languages,
+      MessageCircle,
       SquarePen,
       ArrowUpRight,
-      Mic,
       ArrowUp,
       ShieldCheck,
       X,
@@ -67,7 +67,6 @@ const allergies = ['peanut', 'tree_nut', 'dairy', 'egg', 'soy', 'gluten', 'shell
 let turn = null,
   state,
   token = localStorage.twiggy,
-  voice = false,
   busy = false,
   timer,
   watching
@@ -343,14 +342,12 @@ async function send(message, spoken = false) {
         bubble.after(actions)
         render()
         if (talk.active) talk.reply(data)
-        else if (voice && window.speechSynthesis)
-          window.speechSynthesis.speak(new SpeechSynthesisUtterance(data.text))
       }
       scroll()
     })
     if (!complete) throw Error('Connection lost. Review your cart and orders before retrying.')
   } catch (e) {
-    talk.stop()
+    if (talk.active) talk.stop(e.message)
     bubble.textContent = e.message
   } finally {
     lock(false)
@@ -526,16 +523,6 @@ document.onclick = async (e) => {
     }
   }
 }
-$('#sound').onclick = () => {
-  talk.stop()
-  if (!window.speechSynthesis) return notify('Voice playback is unavailable in this browser.')
-  voice = !voice
-  window.speechSynthesis.cancel()
-  $('#sound').innerHTML = icon(voice ? 'volume-2' : 'volume-x')
-  $('#sound').classList.toggle('active', voice)
-  icons()
-  notify(voice ? 'Voice replies on' : 'Voice replies off')
-}
 const talk = conversation({
   button: $('#mic'),
   bar: $('#voiceBar'),
@@ -546,10 +533,9 @@ const talk = conversation({
   canStart: () => !!state && !busy && !modal.open,
   greeting: () =>
     turn
-      ? 'Here’s the current preview. ' +
-        (msgs.querySelector('.answer:last-child .bubble')?.textContent ||
-          'Would you like to review your cart?')
-      : 'Hi, I’m Genie. I’ll send what you say automatically. Say stop to end. What can I help you find today?',
+      ? msgs.querySelector('.answer:last-child .bubble')?.textContent ||
+        'Would you like to review your cart?'
+      : 'What are you craving today?',
 })
 const h = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit' }).format(
   new Date(),

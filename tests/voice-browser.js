@@ -24,7 +24,7 @@ try {
         if (!transcript) return
         const result = Object.assign([{ transcript }], { isFinal: true })
         this.onresult({ results: [result], resultIndex: 0 })
-        this.onend()
+        this.onend?.()
       }
       abort() {}
     }
@@ -47,27 +47,50 @@ try {
   await p.waitForSelector('#voiceBar', { state: 'hidden' })
   const lines = await p.evaluate(() => window.lines)
   console.log(lines)
-  assert.equal(lines.length, 6)
-  assert.match(lines[3], /rupees/)
-  assert.match(lines[4], /Place this order/)
-  assert.match(lines[5], /Order placed/)
-  // Some browser engines never signal the end of the greeting. The manual
-  // handoff must still start recognition, and End must release the microphone.
+  assert.equal(lines.length, 5)
+  assert.match(lines[2], /rupees/)
+  assert.match(lines[3], /Place this order/)
+  assert.match(lines[4], /Order placed/)
+  // The first turn must listen immediately. A missed playback end event
+  // must not stop follow-ups, and closing the dialog releases capture.
   await p.evaluate(() => {
     window.speechSynthesis.speak = () => {}
+    window.answers = ['I want to order food']
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     navigator.mediaDevices.getUserMedia = async (options) => {
+      window.micOpens = (window.micOpens || 0) + 1
       window.testStream = await open(options)
       return window.testStream
     }
   })
   await p.click('#mic')
+  assert.equal(await p.isVisible('#voiceBar'), true)
   await p.getByRole('button', { name: 'Listen now' }).click()
   await p.getByRole('button', { name: 'Done', exact: true }).waitFor()
+  assert.equal(await p.locator('#voiceBar').getAttribute('data-state'), 'listening')
+  assert.equal(await p.locator('#voiceWave b').count(), 13)
+  if (process.env.VOICE_SCREENSHOT) await p.screenshot({ path: process.env.VOICE_SCREENSHOT })
+  await p.selectOption('#speechLanguage', 'mixed')
+  assert.equal(await p.evaluate(() => window.micOpens), 1)
+  await p.selectOption('#speechLanguage', 'en')
   assert.equal(await p.evaluate(() => window.testStream.getAudioTracks()[0].enabled), true)
   await p.click('#endVoice')
   assert.equal(await p.isVisible('#voiceBar'), false)
   assert.equal(await p.evaluate(() => window.testStream.getAudioTracks()[0].readyState), 'ended')
+  await p.setViewportSize({ width: 1440, height: 900 })
+  await p.click('#reset')
+  await p.waitForSelector('#welcome')
+  await p.evaluate(() => {
+    window.answers = ['I want a masala dosa']
+  })
+  await p.click('#mic')
+  await p.getByRole('button', { name: 'Yes, place order', exact: true }).last().waitFor()
+  assert.equal(await p.isVisible('#voiceApproval'), true)
+  await p.getByRole('button', { name: 'Done', exact: true }).waitFor({ timeout: 6000 })
+  if (process.env.VOICE_DESKTOP) await p.screenshot({ path: process.env.VOICE_DESKTOP })
+  await p.click('#voiceApprove')
+  await p.waitForSelector('#voiceBar', { state: 'hidden' })
+  assert.equal(await p.locator('.order').count(), 1)
   await p.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       throw new DOMException('Denied', 'NotAllowedError')
@@ -75,8 +98,12 @@ try {
   })
   await p.click('#mic')
   await p.waitForSelector('#voiceError:not([hidden])')
-  assert.match(await p.innerText('#voiceError'), /Microphone blocked/)
+  assert.match(await p.innerText('#voiceError'), /Microphone access is blocked/)
+  assert.equal(await p.isVisible('#voiceBar'), true)
+  await p.getByRole('button', { name: 'Try again' }).waitFor()
+  await p.click('#voiceBack')
   assert.equal(await p.isVisible('#voiceBar'), false)
+  assert.equal(await p.locator('.online, #sound').count(), 0)
 } finally {
   await browser.close()
   close()

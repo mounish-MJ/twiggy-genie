@@ -41,7 +41,7 @@ try {
   await p.fill('[name=budget]', '1200')
   await p.check('[value=peanut]')
   await p.click('dialog .primary')
-  await p.waitForSelector('dialog', { state: 'hidden' })
+  await p.waitForSelector('dialog:not(#voiceBar)', { state: 'hidden' })
   assert.match(await p.innerText('#settings'), /Jain/)
   await p.click('#picks button:nth-child(2)')
   await p.waitForSelector('.actions .outline')

@@ -38,6 +38,13 @@ try {
     // Silence the speaker so the synthetic capture has a consistent start.
     speechSynthesis.speak = (line) => setTimeout(() => line.onend(), 40)
   })
+  await p.addInitScript(
+    ({ language, fallback }) => {
+      localStorage.twiggySpeech = language
+      localStorage.twiggyLocal = String(!fallback)
+    },
+    { language: lang, fallback: process.env.TEST_FALLBACK === '1' },
+  )
   if (process.env.TEST_FALLBACK === '1') {
     await p.addInitScript(() => {
       window.SpeechRecognition = class {
@@ -51,15 +58,14 @@ try {
   }
   await p.goto(base)
   await p.waitForSelector('#settings b', { state: 'attached' })
-  if (process.env.TEST_FALLBACK === '1') {
-    assert.equal(await p.isChecked('#deviceOnly'), false)
-  } else await p.check('#deviceOnly')
-  await p.selectOption('#speechLanguage', lang)
   await p.click('#mic')
+  assert.equal(await p.inputValue('#speechLanguage'), lang)
   await p.waitForSelector('#messages .mine, #voiceError:not([hidden])', { timeout: 140000 })
   if (process.env.TEST_FALLBACK === '1') assert.ok(await p.evaluate(() => window.nativeFailed))
   console.log('Captured:', await p.innerText('#messages'), await p.innerText('#voiceError'))
   await p.waitForSelector('.actions .primary', { timeout: 12000 })
+  assert.match(await p.innerText('#voiceReplyText'), new RegExp(expected, 'i'))
+  assert.equal(await p.isVisible('#voiceApproval'), true)
   await p.click('#endVoice')
   const answer = await p.innerText('#messages .answer')
   console.log(answer)

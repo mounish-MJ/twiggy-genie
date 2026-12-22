@@ -28,11 +28,7 @@
         <div class="bar">
           <div class="spark"><i data-lucide="sparkles"></i></div>
           <h2>Genie</h2>
-          <span class="online">Online</span>
           <div class="spacer"></div>
-          <button class="icon" id="sound" aria-label="Read replies aloud" title="Read replies aloud">
-            <i data-lucide="volume-x"></i>
-          </button>
           <button class="outline" id="reset"><i data-lucide="square-pen"></i>New chat</button>
         </div>
         <div id="feed" aria-live="polite">
@@ -63,30 +59,6 @@
           <div id="messages"></div>
         </div>
         <footer>
-          <div id="speechSettings">
-            <label
-              >Voice
-              <select id="speechLanguage" aria-label="Recognition language">
-                <option value="en">English</option>
-                <option value="ta">தமிழ் · Tamil</option>
-                <option value="mixed">Tanglish</option>
-              </select></label
-            >
-            <label title="Use Whisper on this device. First download is about 100 MB."
-              ><input type="checkbox" id="deviceOnly" />On-device speech</label
-            >
-          </div>
-          <div id="voiceHint" hidden>
-            On-device speech uses a one-time download of about 100 MB. Tamil replies need a Tamil system
-            voice.
-          </div>
-          <div id="voiceError" role="alert" hidden></div>
-          <div id="voiceBar" hidden>
-            <meter id="micLevel" min="0" max="1" value="0" aria-label="Microphone level"></meter>
-            <span role="status" id="voiceLabel"></span>
-            <button type="button" id="voiceAction" hidden>Listen now</button>
-            <button type="button" id="endVoice">End</button>
-          </div>
           <form id="composer">
             <textarea
               id="input"
@@ -103,8 +75,10 @@
               title="Hands-free voice chat. Spoken messages send automatically."
               aria-pressed="false"
               aria-label="Talk to Genie"
+              aria-haspopup="dialog"
+              aria-controls="voiceBar"
             >
-              <i data-lucide="mic"></i>Talk
+              <i data-lucide="audio-lines"></i>Talk
             </button>
             <button class="primary" aria-label="Send message"><i data-lucide="arrow-up"></i></button>
           </form>
@@ -137,6 +111,68 @@
         <button id="close" aria-label="Close" class="icon"><i data-lucide="x"></i></button>
       </div>
       <div id="modalBody"></div>
+    </dialog>
+    <dialog id="voiceBar" aria-labelledby="voiceTitle" data-state="connecting">
+      <div class="voice-header">
+        <div class="voice-brand">
+          <img src="/mark.svg" alt="" />
+          <div>
+            <h2 id="voiceTitle">Genie voice</h2>
+            <span>Talk through your cravings</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          id="endVoice"
+          aria-label="End voice conversation"
+          title="End voice conversation"
+        >
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="voice-settings">
+        <label
+          ><i data-lucide="languages"></i>
+          <select id="speechLanguage" aria-label="Recognition language">
+            <option value="en">English</option>
+            <option value="ta">தமிழ் · Tamil</option>
+            <option value="mixed">Tanglish</option>
+          </select>
+        </label>
+        <label class="voice-device" title="Use Whisper on this device. First download is about 100 MB."
+          ><input type="checkbox" id="deviceOnly" />On-device speech</label
+        >
+      </div>
+      <div class="voice-stage" aria-hidden="true">
+        <div class="voice-orbit"></div>
+        <div class="voice-orbit voice-orbit-inner"></div>
+        <div class="voice-orb">
+          <div class="orb-light"></div>
+          <div class="orb-core"></div>
+        </div>
+        <div id="voiceWave" class="voice-wave">
+          <b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b>
+        </div>
+      </div>
+      <div class="voice-state">
+        <div id="voiceLabel" role="status" aria-live="polite">Connecting microphone…</div>
+        <div id="voiceHint">Speak naturally. Genie will listen for your next reply.</div>
+        <meter id="micLevel" min="0" max="1" value="0" aria-label="Microphone level"></meter>
+      </div>
+      <div class="voice-conversation">
+        <p id="voiceTranscript" hidden></p>
+        <p id="voiceReplyText"></p>
+        <p id="voiceError" role="alert" hidden></p>
+        <div id="voiceApproval" hidden>
+          <button type="button" id="voiceApprove">Yes, place order</button>
+          <button type="button" id="voiceDecline">Not now</button>
+        </div>
+      </div>
+      <div class="voice-controls">
+        <button type="button" id="voiceAction" hidden>Done</button>
+        <button type="button" id="voiceBack"><i data-lucide="message-circle"></i>Back to chat</button>
+      </div>
+      <p class="voice-privacy"><i data-lucide="shield-check"></i>Genie asks before placing an order.</p>
     </dialog>
     <div id="toast" role="status" hidden></div>
   </body>
