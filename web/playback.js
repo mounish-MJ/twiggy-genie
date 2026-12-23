@@ -1,13 +1,23 @@
 import { synthesize } from './neural-voice.js'
+const recordedAudio = new Map()
+async function clipBytes(url, signal) {
+  const cached = recordedAudio.get(url)
+  if (cached) return cached.slice(0)
+  const response = await fetch(url, { signal, priority: 'high' })
+  if (!response.ok || response.headers.get('content-type')?.includes('text/html'))
+    throw Error('Missing audio phrase')
+  const data = await response.arrayBuffer()
+  if (recordedAudio.size >= 48) recordedAudio.delete(recordedAudio.keys().next().value)
+  recordedAudio.set(url, data)
+  return data.slice(0)
+}
 // Decode the complete sentence before starting. A missing/unsupported
 // recording must never produce a partial price or a partial approval prompt.
 async function sentence(context, keys, signal) {
   const parts = await Promise.all(
     keys.map(async (key) => {
       const ext = key.startsWith('menu/') ? '.m4a' : '.wav'
-      const response = await fetch('/voice/' + key + ext, { signal, priority: 'high' })
-      if (!response.ok) throw Error('Missing phrase')
-      const buffer = await context.decodeAudioData(await response.arrayBuffer())
+      const buffer = await context.decodeAudioData(await clipBytes('/voice/' + key + ext, signal))
       // Trim AAC priming and padding but leave room for natural consonants.
       const samples = buffer.getChannelData(0)
       let start = 0,
@@ -105,7 +115,7 @@ export function speakLine(text, clip, done, context) {
     timer = setTimeout(() => finish(true), 12000)
   }
   if (Array.isArray(clip) && context?.state === 'running') {
-    timer = setTimeout(dynamic, 5000)
+    timer = setTimeout(dynamic, 11000)
     sentence(context, clip, controller.signal)
       .then((buffer) => {
         if (stopped || generating || controller.signal.aborted) return
@@ -128,7 +138,7 @@ export function speakLine(text, clip, done, context) {
       clearTimeout(timer)
       timer = setTimeout(() => finish(true), 16000)
     }
-    timer = setTimeout(dynamic, 5000)
+    timer = setTimeout(dynamic, 11000)
     player.play().catch(dynamic)
   } else dynamic()
   return cancel
@@ -184,8 +194,8 @@ export function audioClip(result) {
     return
   }
   if (result.order?.external_demo) {
-    if (type === 'placed') return ['external/test-placed']
-    if (type === 'tracking' || type === 'cancelled') return ['external/test-' + result.order.status]
+    if (type === 'placed') return 'external/test-booked'
+    if (type === 'tracking' || type === 'cancelled') return 'external/test-' + result.order.status
     return
   }
   if (options?.some((d) => d.external_demo)) return

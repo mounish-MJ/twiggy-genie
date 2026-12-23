@@ -17,7 +17,7 @@ const texts = {
   'external/choose-dish': 'Which dish would you like for a test booking?',
   'external/test-intro': 'This is a simulated booking. No food will be dispatched or charged.',
   'external/test-confirm': 'Should I book this test order?',
-  'external/test-placed': 'Your simulated booking is placed. No food will be dispatched.',
+  'external/test-booked': 'Your simulated booking is placed. No food will be dispatched.',
   'external/test-PLACED': 'The simulated booking is placed.',
   'external/test-ACCEPTED': 'In the simulator, the restaurant has accepted the test order.',
   'external/test-PREPARING': 'In the simulator, your order is being prepared.',

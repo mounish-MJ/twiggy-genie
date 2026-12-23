@@ -53,3 +53,26 @@ test('an assistant greeting and a follow-up price question cannot authorize chec
   assert.equal(u.orders.length, 0)
   assert.equal((await say('No')).type, 'paused')
 })
+
+test('external spoken booking filenames are case exact for Linux hosting', () => {
+  const names = readdirSync('public/voice/external')
+  assert.equal(new Set(names.map((s) => s.toLowerCase())).size, names.length)
+  for (const key of [
+    'test-booked',
+    'test-PLACED',
+    'test-ACCEPTED',
+    'test-PREPARING',
+    'test-OUT_FOR_DELIVERY',
+    'test-DELIVERED',
+    'test-CANCELLED',
+    'test-intro',
+    'test-confirm',
+  ]) {
+    assert.ok(names.includes(key + '.wav'), key)
+  }
+  assert.equal(audioClip({ type: 'placed', order: { external_demo: true } }), 'external/test-booked')
+  assert.equal(
+    audioClip({ type: 'tracking', order: { external_demo: true, status: 'PLACED' } }),
+    'external/test-PLACED',
+  )
+})

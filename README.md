@@ -133,7 +133,7 @@ TEST_FALLBACK=1 node tests/microphone.js /tmp/genie-wav/mixed.wav mixed
 | Task success | 35/40 (87.5%) |
 | Measured constraint violations | 0/40 |
 | Mean MCP calls per task | 3.10 |
-| Mean end-to-end time per task | 2,259 ms |
+| Mean end-to-end time per task | 2,107.8 ms |
 | Model inference cost | US$0 |
 
 [The evaluator](tests/eval.js) sends each sample through the HTTP chat endpoint and counts emitted MCP tool events. It checks the cart against the source catalogue, verifies no premature order, then sends explicit approval for eligible previews. Timing includes follow-up approvals and excludes user creation. Cost excludes hosting and any third-party MCP client. The 40 examples include repeated phrasings with different profiles. These results do not predict performance on every unseen request.

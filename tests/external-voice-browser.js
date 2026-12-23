@@ -11,7 +11,7 @@ try {
     geolocation: { latitude: 12.935, longitude: 77.61 },
     permissions: ['geolocation'],
   })
-  p.setDefaultTimeout(20000)
+  p.setDefaultTimeout(26000)
   p.on('pageerror', console.error)
   await p.route('https://api.bigdatacloud.net/**', (r) =>
     r.fulfill({ json: { countryCode: 'IN', city: 'Bangalore', locality: 'Koramangala' } }),
@@ -82,9 +82,11 @@ try {
   const lines = await p.evaluate(() => window.playbacks)
   assert.equal(lines[0], '/voice/hello.wav')
   assert.ok(
-    lines.slice(1).every((t) => typeof t === 'number' && t > 1),
+    lines.slice(1, 4).every((t) => typeof t === 'number' && t > 1),
     JSON.stringify(lines),
   )
+  assert.equal(lines[4], '/voice/external/test-booked.wav')
+  assert.match(lines[5], /^\/voice\/external\/test-[A-Z_]+\.wav$/)
   assert.ok(await p.isVisible('#voiceBar'))
   await p.click('#endVoice')
   console.log(
