@@ -47,6 +47,6 @@
   total: 40,
   violations: 0,
   avgCalls: 3.1,
-  avgMs: 2214.2,
+  avgMs: 1950.2,
   modelCostUSD: 0
 }

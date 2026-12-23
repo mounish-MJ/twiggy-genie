@@ -29,6 +29,9 @@
           <div class="spark"><i data-lucide="sparkles"></i></div>
           <h2>Genie</h2>
           <div class="spacer"></div>
+          <button class="icon" id="history" aria-label="Past conversations" title="Past conversations">
+            <i data-lucide="history"></i>
+          </button>
           <button class="outline" id="reset"><i data-lucide="square-pen"></i>New chat</button>
         </div>
         <div id="feed" aria-live="polite">
@@ -131,14 +134,9 @@
         </button>
       </div>
       <div class="voice-settings">
-        <label
-          ><i data-lucide="languages"></i>
-          <select id="speechLanguage" aria-label="Recognition language">
-            <option value="en">English</option>
-            <option value="ta">தமிழ் · Tamil</option>
-            <option value="mixed">Tanglish</option>
-          </select>
-        </label>
+        <span class="detected"
+          ><i data-lucide="languages"></i><span id="speechLanguage">Auto · English / தமிழ்</span></span
+        >
         <label class="voice-device" title="Use Whisper on this device. First download is about 100 MB."
           ><input type="checkbox" id="deviceOnly" />On-device speech</label
         >
@@ -169,7 +167,7 @@
         </div>
       </div>
       <div class="voice-controls">
-        <button type="button" id="voiceAction" hidden>Done</button>
+        <button type="button" id="voiceAction" hidden></button>
         <button type="button" id="voiceBack"><i data-lucide="message-circle"></i>Back to chat</button>
       </div>
       <p class="voice-privacy"><i data-lucide="shield-check"></i>Genie asks before placing an order.</p>

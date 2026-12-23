@@ -16,6 +16,27 @@ try {
   await p.addInitScript(() => {
     window.answers = ['I want to order food', 'you choose', 'something spicy', 'the first one', 'yes']
     window.lines = []
+    window.Worker = class {
+      postMessage() {}
+      terminate() {}
+    }
+    window.Audio = class {
+      constructor(url) {
+        this.url = url
+      }
+      play() {
+        window.playing = true
+        window.lines.push(this.url)
+        setTimeout(() => {
+          window.playing = false
+          this.onended()
+        }, 20)
+        return Promise.resolve()
+      }
+      pause() {
+        window.playing = false
+      }
+    }
     window.SpeechRecognition = class {
       start() {
         if (window.playing) throw Error('Feedback loop')
@@ -47,11 +68,12 @@ try {
   await p.waitForSelector('#voiceBar', { state: 'hidden' })
   const lines = await p.evaluate(() => window.lines)
   console.log(lines)
-  assert.equal(lines.length, 5)
-  assert.match(lines[2], /rupees/)
-  assert.match(lines[3], /Place this order/)
-  assert.match(lines[4], /Order placed/)
-  // The first turn must listen immediately. A missed playback end event
+  assert.equal(lines.length, 6)
+  assert.equal(lines[0], '/voice/hello.wav')
+  assert.match(lines[3], /rupees/)
+  assert.match(lines[4], /Place this order/)
+  assert.match(lines[5], /Order placed/)
+  // The greeting starts a conversation. A missed playback end event
   // must not stop follow-ups, and closing the dialog releases capture.
   await p.evaluate(() => {
     window.speechSynthesis.speak = () => {}
@@ -65,14 +87,14 @@ try {
   })
   await p.click('#mic')
   assert.equal(await p.isVisible('#voiceBar'), true)
-  await p.getByRole('button', { name: 'Listen now' }).click()
-  await p.getByRole('button', { name: 'Done', exact: true }).waitFor()
+  assert.equal(await p.getByRole('button', { name: 'Listen now' }).count(), 0)
+  await p.locator('#voiceBar[data-state="listening"]').waitFor()
   assert.equal(await p.locator('#voiceBar').getAttribute('data-state'), 'listening')
   assert.equal(await p.locator('#voiceWave b').count(), 13)
   if (process.env.VOICE_SCREENSHOT) await p.screenshot({ path: process.env.VOICE_SCREENSHOT })
-  await p.selectOption('#speechLanguage', 'mixed')
+  assert.equal(await p.locator('select#speechLanguage').count(), 0)
   assert.equal(await p.evaluate(() => window.micOpens), 1)
-  await p.selectOption('#speechLanguage', 'en')
+
   assert.equal(await p.evaluate(() => window.testStream.getAudioTracks()[0].enabled), true)
   await p.click('#endVoice')
   assert.equal(await p.isVisible('#voiceBar'), false)
@@ -86,7 +108,7 @@ try {
   await p.click('#mic')
   await p.getByRole('button', { name: 'Yes, place order', exact: true }).last().waitFor()
   assert.equal(await p.isVisible('#voiceApproval'), true)
-  await p.getByRole('button', { name: 'Done', exact: true }).waitFor({ timeout: 6000 })
+  await p.locator('#voiceBar[data-state="listening"]').waitFor({ timeout: 6000 })
   if (process.env.VOICE_DESKTOP) await p.screenshot({ path: process.env.VOICE_DESKTOP })
   await p.click('#voiceApprove')
   await p.waitForSelector('#voiceBar', { state: 'hidden' })
@@ -124,7 +146,7 @@ try {
     window.audioActivated = true
   })
   await p.getByRole('button', { name: 'Start listening' }).click()
-  await p.getByRole('button', { name: 'Done', exact: true }).waitFor()
+  await p.locator('#voiceBar[data-state="listening"]').waitFor()
   await p.click('#endVoice')
   assert.equal(await p.evaluate(() => window.testStream.getAudioTracks()[0].readyState), 'ended')
 } finally {

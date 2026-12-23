@@ -4,6 +4,19 @@ export function spokenReply(result, mode) {
   if (mode === 'en') return result.text
   const mixed = mode === 'mixed'
   const c = result.cart
+  if (result.type === 'offer') {
+    const cost = result.extra.price
+    return (
+      (result.details ? 'இதில் பால் பொருட்கள் உள்ளன. ' : '') +
+      (mixed
+        ? 'Fried chicken கூட garlic yogurt dip சேர்க்கலாமா? '
+        : 'பொரித்த கோழியுடன் பூண்டு தயிர் டிப் சேர்க்கலாமா? ') +
+      cost +
+      ' ரூபாய் கூடுதல். சேர்த்தால் மொத்தம் ' +
+      (c.total + cost) +
+      ' ரூபாய்.'
+    )
+  }
   if (result.type === 'preview') {
     const items = c.items.map((d) => d.quantity + ' ' + d.name).join(', ')
     const warning = c.total > 2000 ? ' இரண்டாயிரம் ரூபாய்க்கு மேல் என்பதால் இரண்டு முறை உறுதி செய்ய வேண்டும்.' : ''
@@ -29,6 +42,9 @@ export function spokenReply(result, mode) {
   if (result.options?.length) {
     const [a, b] = result.options
     return (
+      (result.text.startsWith('Sounds like')
+        ? 'இன்று உங்களுக்கு கஷ்டமான நாள் போல. சுலபமாகத் தேர்வு செய்வோம். '
+        : '') +
       a.shop +
       ' உணவகத்தில் ' +
       a.name +

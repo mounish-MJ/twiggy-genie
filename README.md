@@ -15,7 +15,10 @@ Open the site as a guest or use **Sign in → Create account**. Set your city, a
 Expand the tool trace. Review the price and arrival time before saying “yes”. To try edits, use a ₹1,500 budget, clear the cart and ask for “spicy paneer”, then “swap the paneer for something less spicy” and “make it two”. Try “track order”, “cancel my order” before preparation, or “my usual” after a previous order.
 
 - **Group orders** start with a dish in the cart. Select **Start group order**, copy the link and open it in a separate session. Only the host checks out.
-- **Talk** opens the voice screen and starts listening as soon as microphone access is granted. Choose English, Tamil or Tanglish. The animated orb and waveform respond to your microphone. Pause briefly or tap **Done** to finish a turn. Genie speaks the reply and resumes listening. Tap **Listen now** to interrupt playback, or **Back to chat** to leave. Final transcripts send automatically. Review and approve your cart in the voice screen or chat.
+- **Talk** opens the voice screen. Allow microphone access to hear “Hi! How can I help you today?” Speak in English, Tamil or Tanglish. You can interrupt by speaking while Genie talks. Pause briefly to send a turn or tap **Back to chat** to end capture.
+- **[Sign in](docs/login.png)** starts spoken guidance. Select **Talk to Genie** for help choosing an account, registration or guest access. The microphone closes before credential entry. **Fill manually** silences guidance. Always type credentials privately.
+- **Conversation history** restores your current chat after reload. The clock icon shows up to five previous chats. Each keeps up to 30 exchanges. Signed-in conversations follow your account. Guest history needs the original session. Try “I prefer spicy food”, then “recommend something” in a new chat. “Forget my tastes” removes that preference. Past chat text is retained separately.
+- **Optional extras** can be tried on a non-vegetarian profile with at least ₹284 available. Say “order fried chicken”, ask “how much is it?” and accept or decline the dip. The next preview requires separate checkout approval. The original dataset lacks this pairing, so each city has two simulated menu specials, Crispy Fried Chicken at ₹249 and Garlic Yogurt Dip at ₹35. They appear in matching searches and restaurant menus. The original 3,000 records are unchanged.
 - **Explore restaurants near me** asks for an area in your saved city. Try Koramangala in Bengaluru. Genie checks [public neighbourhood listings](https://magicpin.in/india/Bangalore/Koramangala/Restaurant/) and restaurant menu pages, then links its source. It considers ratings, listed cuisines, popular items, dietary tags and prices. Third-party items are advice only. Ask for Twiggy options to switch back to ordering. If the directory is unavailable, rate-limited or missing a menu, Genie says what it could verify. Prices and availability can change.
 - **Hinglish** supports common phrases such as “mujhe kuch tikha chahiye”, “do paneer”, “meetha” and “haan”. Meal suggestions change with Indian local time.
 - On [mobile](docs/mobile.png), tap the shopping bag for your cart and preferences.
@@ -26,9 +29,11 @@ Genie uses a deterministic natural-language planner with the official MCP client
 
 The [voice screen](docs/voice.png) shows listening and speaking states, live microphone activity and the latest exchange.
 
-Try “எனக்கு ஒரு மசாலா தோசை வேண்டும்” or “Enakku oru masala dosa order pannunga”. With a ₹1,500 budget, say “rendu pannunga” to change the quantity. Check the preview, then say “ஆமாம்” to approve or “வேண்டாம்” to decline. Tamil and Tanglish share Tamil speech recognition. Common prompts and previews use a Tamil system voice when available. Other replies and devices without that voice use English. Mixed-language transcription can miss words, especially dish names.
+Try “எனக்கு ஒரு மசாலா தோசை வேண்டும்” or “Enakku oru masala dosa order pannunga”. With a ₹1,500 budget, say “rendu pannunga” to change the quantity. Check the preview, then say “ஆமாம்” to approve or “வேண்டாம்” to decline. Genie detects the language on each turn. The local model chooses between Tamil and English, and the planner also recognizes common Romanized Tamil phrases. Common prompts and previews use a Tamil system voice when available. Other replies and devices without that voice use English. Mixed-language transcription can miss words, especially dish names.
 
-Browser speech services may process audio remotely. Select **On-device speech** in the voice screen to use local Whisper recognition. Genie also switches to this path if the browser recognizer fails. The first use downloads about 100 MB of model and runtime files in the background. Completed pieces are cached when browser storage is available. On-device mode sends the transcript to Genie and keeps the audio in the browser. If the meter stays flat, check input selection and site permissions, close other calls and retry in a secure browser tab.
+[Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) generated the English greeting and eight short prompts offline with the af_heart voice. Prices, menus and other dynamic replies use device voices, so timbre can change between turns. Genie reacts to words like “tired”, “in a hurry” and “birthday”. It does not infer feelings from audio.
+
+Browser speech services may process audio remotely. Select **On-device speech** in the voice screen to use local Whisper recognition. In the default mode the browser recognizer can handle the first turn while Whisper loads. After loading, or when interrupted or the recognizer fails, Genie uses Whisper. The first use downloads about 100 MB of model and runtime files in the background. Completed pieces are cached when browser storage is available. On-device mode sends the transcript to Genie and keeps the audio in the browser. If the meter stays flat, check input selection and site permissions, close other calls and retry in a secure browser tab.
 
 ## Run locally
 
@@ -84,7 +89,7 @@ In the Inspector UI select Streamable HTTP, set the URL to `https://twiggy-genie
 | track_order | `{}` for latest or `{"order_id":"<id>"}` |
 | cancel_order | `{"order_id":"<id>"}` during PLACED or ACCEPTED |
 
-The same eight operations accept JSON at `POST /api/<tool_name>`. The web API also has `POST /api/signup` with email, password (10–128 characters) and optional profile, `POST /api/login`, `POST /api/logout`, `GET /api/me`, `PUT /api/profile`, `POST /api/chat` with a message, and `GET /api/events/<order_id>`. Chat streams tool, delta and done events. Tracking streams status changes.
+The same eight operations accept JSON at `POST /api/<tool_name>`. The web API also has `POST /api/signup` with email, password (10–128 characters) and optional profile, `POST /api/login`, `POST /api/logout`, `GET /api/me`, `PUT /api/profile`, `GET /api/conversations`, `POST /api/new_chat`, `POST /api/chat` with a message and the latest displayed turn ID, and `GET /api/events/<order_id>`. Chat streams tool, delta and done events. Tracking streams status changes.
 
 ## Rules
 
@@ -99,37 +104,39 @@ npm test
 npm run eval
 npm run build
 node tests/browser.js                    # installed Chrome required
+node tests/welcome-browser.js            # login guide, manual entry, history
 node tests/voice-browser.js              # simulated speech in a mobile viewport
+node tests/voice-offer.js                # language changes and separate add-on consent
 node tests/group-browser.js              # two isolated sessions
 BASE_URL=https://twiggy-genie-mj.vercel.app npm run eval
 ```
 
 The default test and eval runs use a temporary in-memory SQLite database. Leave BLOB_READ_WRITE_TOKEN unset for local tests. Setting BASE_URL creates fresh users and simulated orders on that host. The local runner disables streamed word pacing. The live test includes network and storage time.
 
-The [language tests](tests/tanglish.test.js) cover mixed-script requests, follow-ups, refusals and constraints. To exercise real capture and inference using synthetic audio, run the following after building. Generating the samples requires macOS with Aman and Vani installed. You can also pass a 48 kHz mono WAV directly. The test stops at the preview and replaces speech playback so it cannot measure speaker quality.
+The [language tests](tests/tanglish.test.js) cover mixed-script requests, follow-ups, refusals and constraints. To exercise real capture and inference using synthetic audio, run the following after building. Generating the samples requires macOS with Aman and Vani installed. You can also pass a 48 kHz mono WAV directly. The test stops at the preview. CHECK_INTERRUPT verifies the greeting paused during playback. TEST_FALLBACK simulates a failed native recognizer and shortens playback. Neither checks physical speakers or microphone quality.
 
 ```sh
 python3 tests/make-audio.py /tmp/genie-wav
-node tests/microphone.js /tmp/genie-wav/english.wav en
+CHECK_INTERRUPT=1 node tests/microphone.js /tmp/genie-wav/english.wav en
 node tests/microphone.js /tmp/genie-wav/tamil.wav ta
 TEST_FALLBACK=1 node tests/microphone.js /tmp/genie-wav/mixed.wav mixed
 ```
 
-**Live run on 22 December 2026** · [40 per-intent outcomes](docs/live-eval.txt)
+**Live run on 23 December 2026** · [40 per-intent outcomes](docs/live-eval.txt)
 
 | Measure | Result |
 | --- | ---: |
 | Task success | 35/40 (87.5%) |
 | Measured constraint violations | 0/40 |
 | Mean MCP calls per task | 3.10 |
-| Mean end-to-end time per task | 2,214.2 ms |
+| Mean end-to-end time per task | 1,950.2 ms |
 | Model inference cost | US$0 |
 
 [The evaluator](tests/eval.js) sends each sample through the HTTP chat endpoint and counts emitted MCP tool events. It checks the cart against the source catalogue, verifies no premature order, then sends explicit approval for eligible previews. Timing includes follow-up approvals and excludes user creation. Cost excludes hosting and any third-party MCP client. The 40 examples include repeated phrasings with different profiles. These results do not predict performance on every unseen request.
 
 **Five failures stayed in the denominator.** Intent 5 asks for ten paneer biryanis in Pune on ₹400. Pune has no biryani restaurant and even the cheapest ten across all cities cost ₹1,840. Genie explains the conflict and stops before checkout. Intents 15 and 29 request chicken biryani in Delhi and Pune. Intents 20 and 34 request desserts in Mumbai and Hyderabad. The requested categories are absent there. Genie asks before changing the dish or city. Intent 6 names a missing restaurant, so the separate integration suite directly retrieves the real injected R007 record.
 
-The [12 commerce and chat regression tests](tests/flow.test.js) cover authentication, all eight schemas, dietary filters, invalid mutations, expiry, concurrent placement, isolation, stale browser tabs, group permissions and multi-turn edits. One test uses six D0001 portions at ₹343 with a ₹3,000 budget. The first approval at ₹2,058 only rotates the ID. The second creates one order. [Two more tests](tests/discovery.test.js) cover menu filtering and conversational follow-ups.
+[Conversation tests](tests/conversation.test.js) cover add-on consent, price questions, language switching, account isolation and memory. The [12 commerce and chat regression tests](tests/flow.test.js) cover authentication, all eight schemas, dietary filters, invalid mutations, expiry, concurrent placement, isolation, stale browser tabs, group permissions and multi-turn edits. One test uses six D0001 portions at ₹343 with a ₹3,000 budget. The first approval at ₹2,058 only rotates the ID. The second creates one order. [Two more tests](tests/discovery.test.js) cover menu filtering and conversational follow-ups.
 
 ## Deployment
 

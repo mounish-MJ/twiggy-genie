@@ -109,6 +109,31 @@ env.customCache = {
     return (await cache)?.put(url, response)
   },
 }
+// The bundled runtime defaults to English when language is omitted.
+// Let Whisper choose between the supported language tokens, then constrain
+// the task to transcription. Reuse the encoder pass for the actual words.
+function multilingual(model) {
+  const config = model.model.generation_config
+  const english = config.lang_to_id['<|en|>']
+  const tamil = config.lang_to_id['<|ta|>']
+  function prefix(ids, scores) {
+    const position = ids[0].length
+    if (position > 3) return scores
+    const values = scores.data
+    const selected =
+      position === 1
+        ? values[tamil] > values[english]
+          ? tamil
+          : english
+        : position === 2
+          ? config.task_to_id.transcribe
+          : config.no_timestamps_token_id
+    values.fill(-Infinity)
+    values[selected] = 0
+    return scores
+  }
+  return { decoder_input_ids: [config.decoder_start_token_id], logits_processor: [prefix] }
+}
 let recognizer
 self.onmessage = async ({ data: { audio, language, id } }) => {
   try {
@@ -130,7 +155,7 @@ self.onmessage = async ({ data: { audio, language, id } }) => {
     postMessage({ id, ready: true })
     if (!audio) return
     const { text } = await model(audio, {
-      language,
+      ...(language === 'auto' ? multilingual(model) : { language }),
       task: 'transcribe',
       max_new_tokens: 72,
       num_beams: 1,

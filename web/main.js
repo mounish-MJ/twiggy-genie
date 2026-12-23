@@ -1,4 +1,5 @@
 import { conversation } from './voice.js'
+import { speakLine } from './playback.js'
 import {
   createIcons,
   MapPin,
@@ -9,6 +10,7 @@ import {
   Sparkles,
   AudioLines,
   Languages,
+  History,
   MessageCircle,
   SquarePen,
   ArrowUpRight,
@@ -36,6 +38,7 @@ const icons = () =>
       Sparkles,
       AudioLines,
       Languages,
+      History,
       MessageCircle,
       SquarePen,
       ArrowUpRight,
@@ -223,6 +226,67 @@ function reset() {
   input.style.height = ''
   window.speechSynthesis?.cancel()
 }
+function decisionButtons(type) {
+  const offer = type === 'offer'
+  const label = offer ? 'Add dip' : type === 'second' ? 'Confirm again' : 'Yes, place order'
+  return (
+    '<button class="primary" data-send="Yes">' +
+    label +
+    '</button><button class="outline" data-send="No">' +
+    (offer ? 'Skip dip' : 'Not now') +
+    '</button>'
+  )
+}
+function restoreConversation() {
+  const history = state.history || []
+  for (const item of history) {
+    append('bubble mine', item.message)
+    const response = append('answer')
+    response.innerHTML =
+      '<img src="/genie.png" alt="Genie"><div class="output"><div class="bubble"></div></div>'
+    response.querySelector('.bubble').textContent = item.text
+  }
+  turn = state.turn ?? null
+  if (turn && history.length) {
+    const actions = document.createElement('div')
+    actions.className = 'actions'
+    actions.innerHTML = decisionButtons(history.at(-1).type)
+    msgs.lastElementChild.querySelector('.output').append(actions)
+  }
+  scroll()
+}
+$('#history').onclick = async () => {
+  try {
+    const past = await http('conversations')
+    dialog(
+      'Past conversations',
+      past.length
+        ? past
+            .reverse()
+            .map(
+              (thread) =>
+                '<details class="past"><summary>' +
+                esc(thread[0].message) +
+                '</summary>' +
+                thread
+                  .map(
+                    (row) =>
+                      '<p><b>You</b> ' +
+                      esc(row.message) +
+                      '</p><p><b>Genie</b> ' +
+                      esc(row.text) +
+                      '</p>',
+                  )
+                  .join('') +
+                '</details>',
+            )
+            .join('')
+        : '<p>Start a new chat to save this conversation here.</p>',
+    )
+  } catch (err) {
+    notify(err.message)
+  }
+}
 function orderHTML(o) {
   return (
     '<div class="order"><b>' +
@@ -297,11 +361,8 @@ async function send(message, spoken = false) {
         bubble.textContent = data.text
         const actions = document.createElement('div')
         actions.className = 'actions'
-        if (['preview', 'second'].includes(data.type))
-          actions.innerHTML =
-            '<button class="primary" data-send="Yes">' +
-            (data.type === 'second' ? 'Confirm again' : 'Yes, place order') +
-            '</button><button class="outline" data-send="No">Not now</button>'
+        if (['preview', 'second', 'offer'].includes(data.type))
+          actions.innerHTML = decisionButtons(data.type)
         if (data.options)
           actions.innerHTML = data.options
             .map(
@@ -411,7 +472,15 @@ function preferences() {
     }
   }
 }
-function account(signup = false) {
+let stopGuide
+modal.addEventListener('close', () => {
+  if (!modal.open) {
+    stopGuide?.()
+    stopGuide = null
+  }
+})
+function account(signup = false, language = 'en', manual = false) {
+  stopGuide?.()
   if (state.email) {
     dialog(
       'Account',
@@ -429,7 +498,9 @@ function account(signup = false) {
   }
   dialog(
     signup ? 'Create account' : 'Sign in',
-    '<form><label>Email<input type="email" name="email" autocomplete="email" required></label><label>Password<input type="password" name="password" autocomplete="' +
+    '<div class="login-guide"><img alt="" src="/genie.png"><div><strong>Hi, I’m Genie.</strong><p id="guideLine"></p>' +
+      '<button id="askLogin" class="edit">Talk to Genie</button><button id="manualLogin">Fill manually</button></div></div>' +
+      '<form><label>Email<input type="email" name="email" autocomplete="email" required></label><label>Password<input type="password" name="password" autocomplete="' +
       (signup ? 'new' : 'current') +
       '-password" placeholder="At least 10 characters" minlength="10" maxlength="128" required></label><p class="tiny">Signing in opens your account cart. Guest orders stay in this guest session.</p><button class="primary">' +
       (signup ? 'Create account' : 'Sign in') +
@@ -437,7 +508,30 @@ function account(signup = false) {
       (signup ? 'Already a member? Sign in' : 'New to Twiggy? Create account') +
       '</button></form>',
   )
-  $('#switch').onclick = () => account(!signup)
+  const tamil = language !== 'en' && window.speechSynthesis?.getVoices().some((v) => /^ta/i.test(v.lang))
+  const instruction = tamil
+    ? signup
+      ? 'மின்னஞ்சல் முகவரியை உள்ளிட்டு பத்து எழுத்துகளுக்கு மேல் கடவுச்சொல்லை அமைக்கவும்.'
+      : 'உங்கள் மின்னஞ்சல் மற்றும் கடவுச்சொல்லை தனிப்பட்ட முறையில் உள்ளிடுங்கள்.'
+    : signup
+      ? 'Enter your email and choose a password with at least 10 characters.'
+      : 'Enter your email, then type your password privately and tap Sign in.'
+  $('#guideLine').textContent = instruction
+  if (!manual)
+    stopGuide = speakLine(instruction, tamil ? undefined : signup ? 'register' : 'returning', () => {})
+  $('#manualLogin').onclick = () => {
+    manual = true
+    stopGuide?.()
+    $('.login-guide').hidden = true
+    body.querySelector('[name=email]').focus()
+  }
+  if (manual) $('#manualLogin').click()
+  $('#askLogin').onclick = () => {
+    stopGuide?.()
+    modal.close()
+    talk.guide()
+  }
+  $('#switch').onclick = () => account(!signup, language, manual)
   body.querySelector('form').onsubmit = async (e) => {
     e.preventDefault()
     try {
@@ -509,6 +603,7 @@ document.onclick = async (e) => {
   if (change && !busy) {
     lock(true)
     try {
+      turn = null
       state.cart = await http('add_to_cart', {
         dish_id: change,
         operation: n === '0' ? 'remove' : 'set',
@@ -531,11 +626,13 @@ const talk = conversation({
   send,
   notify,
   canStart: () => !!state && !busy && !modal.open,
+  openAccount: account,
   greeting: () =>
     turn
-      ? msgs.querySelector('.answer:last-child .bubble')?.textContent ||
-        'Would you like to review your cart?'
-      : 'What are you craving today?',
+      ? 'Hi! How can I help you today? ' +
+        (msgs.querySelector('.answer:last-child .bubble')?.textContent ||
+          'Would you like to review your cart?')
+      : 'Hi! How can I help you today?',
 })
 const h = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit' }).format(
   new Date(),
@@ -558,6 +655,7 @@ async function init() {
       state = await http('me')
     }
     render()
+    restoreConversation()
     if (state.orders.length) watch(state.orders[0])
     if (location.hash.startsWith('#join=')) await join(location.hash.slice(6))
   } catch (e) {

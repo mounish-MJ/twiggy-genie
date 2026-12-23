@@ -1,6 +1,17 @@
+import { speakLine, replyLanguage, audioClip } from './playback.js'
 import { spokenReply } from './spoken.js'
 
-export function conversation({ button, bar, label, input, send, notify, canStart, greeting }) {
+export function conversation({
+  button,
+  bar,
+  label,
+  input,
+  send,
+  notify,
+  canStart,
+  greeting,
+  openAccount,
+}) {
   const Native = window.SpeechRecognition || window.webkitSpeechRecognition
   const synth = window.speechSynthesis
   const language = document.querySelector('#speechLanguage')
@@ -17,11 +28,15 @@ export function conversation({ button, bar, label, input, send, notify, canStart
   const approval = document.querySelector('#voiceApproval')
   const approve = document.querySelector('#voiceApprove')
   const decline = document.querySelector('#voiceDecline')
-  const tamil = () => language.value !== 'en'
-  const tamilVoice = () => tamil() && synth?.getVoices?.().find((v) => /^ta(-|_|$)/i.test(v.lang))
+  let mode = 'en',
+    cancelSpeech,
+    loginGuide = false,
+    speakingText = '',
+    interrupted = false
+  const tamilVoice = () => mode !== 'en' && synth?.getVoices?.().find((v) => /^ta(-|_|$)/i.test(v.lang))
 
-  let stream, context, capture, onFrame, session, worker, utterance
-  let timer, stall, recognitionWatch, playbackWatch
+  let stream, context, capture, onFrame, session, worker
+  let timer, stall, recognitionWatch
   let active = false,
     epoch = 0,
     quiet = 0,
@@ -30,7 +45,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
   let approvalMessage,
     playbackUnavailable = false
 
-  language.value = localStorage.getItem('twiggySpeech') || 'en'
+  language.textContent = 'Auto · English / தமிழ்'
   offline.checked = localStorage.getItem('twiggyLocal') === 'true'
 
   function setState(state, title, detail = '') {
@@ -38,7 +53,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     if (label.textContent !== title) label.textContent = title
     if (hint.textContent !== detail) hint.textContent = detail
     const locked = ['connecting', 'thinking', 'loading', 'speaking'].includes(state)
-    language.disabled = offline.disabled = locked
+    offline.disabled = locked
     approve.disabled = decline.disabled = ['connecting', 'thinking', 'loading'].includes(state)
   }
   function level(value) {
@@ -71,11 +86,11 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     clearTimeout(timer)
     clearTimeout(stall)
     clearTimeout(recognitionWatch)
-    clearInterval(playbackWatch)
+    cancelSpeech?.()
+    cancelSpeech = null
     onFrame = null
     if (stream) for (const t of stream.getAudioTracks()) t.enabled = false
     abortRecognition()
-    utterance = null
     level(0)
     setAction()
     return epoch
@@ -83,7 +98,6 @@ export function conversation({ button, bar, label, input, send, notify, canStart
   function release() {
     active = false
     next()
-    synth?.cancel()
     stream?.getTracks().forEach((t) => t.stop())
     stream = null
     capture?.disconnect()
@@ -102,7 +116,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       error.textContent = reason
       error.hidden = false
       setState('error', 'Let’s try again', 'Check your input device or switch recognition mode.')
-      setAction('Try again', start)
+      setAction('Try again', () => start(loginGuide))
       return
     }
     if (bar.open) bar.close()
@@ -111,21 +125,48 @@ export function conversation({ button, bar, label, input, send, notify, canStart
   function retry() {
     if (++quiet >= 2)
       return stop('I couldn’t hear speech. Check your microphone and try speaking closer to it.')
-    next()
-    const id = epoch
-    setState('listening', 'I’m listening', 'I missed that. Try saying it again, or tap Done.')
-    timer = setTimeout(() => listen(id), 300)
+    speak('I missed that. Could you say it again?', false, 'repeat')
   }
   function deliver(text) {
     if (!active || !canStart()) return
     text = text.trim()
+    const clean = (phrase) =>
+      phrase
+        .toLowerCase()
+        .replace(/[^\p{L}\p{M}\d ]/gu, '')
+        .trim()
+    // A customer may repeat a phrase from our options. Only suppress a
+    // near-complete replay recorded over our own speech.
+    const phrase = clean(text)
+    const spoken = clean(speakingText)
+    if (interrupted && phrase.length >= Math.max(12, spoken.length * 0.75) && spoken.includes(phrase))
+      return retry()
     if (!text || /^[(\[]|^(thank you for watching|thanks for watching|music|subtitles)/i.test(text))
       return retry()
     if (/^(?:stop|end voice chat|stop listening|goodbye|bye|நிறுத்து|நிறுத்துங்க|போதும்)[.!?]*$/i.test(text))
       return stop()
+    mode = replyLanguage(text)
+    language.textContent = mode === 'en' ? 'English' : mode === 'ta' ? 'தமிழ்' : 'Tanglish'
+    if (
+      loginGuide ||
+      /\b(sign (?:me )?in|log (?:me )?in|login|sign up|register|create (?:an? )?account)\b|உள்நுழை|பதிவு செய்/i.test(
+        text,
+      )
+    ) {
+      const signup =
+        /sign up|register|create|new account|don.t have|no account|^no[.!]?$|பதிவு செய்|புதிய|இல்லை/i.test(
+          text,
+        )
+      if (loginGuide && /guest|skip|later|விருந்தினர்|பிறகு/i.test(text)) {
+        loginGuide = false
+        replyText.textContent = 'Hi! How can I help you today?'
+        return speak(replyText.textContent, false, 'hello')
+      }
+      stop()
+      return openAccount(signup, mode)
+    }
     quiet = 0
     next()
-    synth?.cancel()
     clearApproval()
     showTranscript(text)
     replyText.textContent = ''
@@ -139,82 +180,44 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     if (approvalMessage && canStart()) deliver('No')
   }
 
-  function speak(text, finish = false) {
+  function speak(text, finish = false, clip) {
     if (!active) return
     const id = next()
-    synth?.cancel()
+    speakingText = text
     playbackUnavailable = false
-    setState(
-      'speaking',
-      'Genie is speaking',
-      finish ? 'Review the details in your chat.' : 'I’ll listen again when I finish.',
-    )
-    let completed = false
-    function resume() {
-      if (id !== epoch || completed) return
-      completed = true
-      clearTimeout(stall)
-      clearInterval(playbackWatch)
-      if (finish) return stop()
-      timer = setTimeout(() => listen(id), 250)
-    }
-    if (!synth || !window.SpeechSynthesisUtterance) {
-      playbackUnavailable = true
-      return resume()
-    }
-    const line = (utterance = new SpeechSynthesisUtterance(
-      text
-        .replace(/\b1 × /g, 'One portion of ')
-        .replace(/₹([\d,]+)/g, '$1 rupees')
-        .replace(/ × /g, ' portions of ')
-        .replace(/ · /g, ', ')
-        .replace(/\bmin\b/g, 'minutes'),
-    ))
-    line.lang = /[\u0B80-\u0BFF]/.test(text) ? 'ta-IN' : 'en-IN'
-    if (line.lang === 'ta-IN' && tamilVoice()) line.voice = tamilVoice()
-    line.onend = resume
-    line.onerror = () => {
-      if (id !== epoch) return
-      playbackUnavailable = true
-      resume()
-    }
-    if (!finish) {
-      setAction('Listen now', () => {
-        if (id === epoch) {
-          // Advance the epoch before cancelling so onend cannot restart an old turn.
-          const fresh = next()
-          synth.cancel()
-          listen(fresh)
-        }
-      })
-    }
-    // Safari and some mobile speech engines omit end events or silently fail to start.
-    const startedAt = Date.now()
-    let playing = false
-    playbackWatch = setInterval(() => {
-      if (id !== epoch) return
-      if (synth.speaking) playing = true
-      else if (playing || Date.now() - startedAt > 2200) {
-        playbackUnavailable = !playing
-        resume()
+    setState('speaking', 'Genie is speaking', 'Speak any time to interrupt.')
+    // Keep a short pre-roll on the same echo-cancelled stream so the opening
+    // syllables of a correction survive the transition out of playback.
+    const frames = []
+    let voiced = 0
+    for (const t of stream.getAudioTracks()) t.enabled = true
+    onFrame = (data) => {
+      if (epoch !== id) return
+      const dt = data.length / context.sampleRate
+      frames.push(data)
+      if (frames.length * dt > 0.55) frames.shift()
+      const rms = energy(data)
+      level(Math.min(1, rms * 9))
+      voiced = rms > 0.014 ? voiced + dt : Math.max(0, voiced - dt * 2)
+      if (voiced >= 0.16) {
+        cancelSpeech?.()
+        onFrame = null
+        listen(id, frames)
       }
-    }, 250)
-    stall = setTimeout(
-      () => {
-        if (id === epoch) {
-          synth.cancel()
-          resume()
-        }
-      },
-      Math.max(5500, Math.min(45000, text.length * 85 + 2000)),
-    )
-    try {
-      synth.resume?.()
-      synth.speak(line)
-    } catch {
-      playbackUnavailable = true
-      resume()
     }
+    cancelSpeech = speakLine(text, clip, (failed) => {
+      if (id !== epoch) return
+      playbackUnavailable = failed
+      onFrame = null
+      if (finish) return stop()
+      timer = setTimeout(() => listen(id), 120)
+    })
+  }
+
+  function energy(samples) {
+    let sum = 0
+    for (const x of samples) sum += x * x
+    return Math.sqrt(sum / samples.length)
   }
 
   function ensureWorker() {
@@ -282,7 +285,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
         : 'The first download may take a minute (about 100 MB).',
     )
     try {
-      ensureWorker().postMessage({ id, audio, language: tamil() ? 'tamil' : 'english' }, [audio.buffer])
+      ensureWorker().postMessage({ id, audio, language: 'auto' }, [audio.buffer])
     } catch {
       return stop('On-device recognition is unavailable. Try browser recognition.')
     }
@@ -292,11 +295,11 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     }, 180000)
   }
 
-  function listen(previous) {
+  function listen(previous, interruption = null, intro = false) {
     if (!active || previous !== epoch) return
     if (document.hidden) return stop()
     if (!canStart()) {
-      timer = setTimeout(() => listen(previous), 150)
+      timer = setTimeout(() => listen(previous, interruption, intro), 50)
       return
     }
     if (context.state !== 'running') {
@@ -307,7 +310,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
         audio
           .resume()
           .then(() => {
-            if (id === epoch && audio.state === 'running') listen(id)
+            if (id === epoch && audio.state === 'running') listen(id, interruption, intro)
           })
           .catch(() => {})
       }
@@ -322,19 +325,30 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       activate()
       return
     }
+    if (intro) {
+      const greetingText = replyText.textContent
+      warmModel()
+      return speak(
+        greetingText,
+        false,
+        loginGuide ? 'login' : greetingText === 'Hi! How can I help you today?' ? 'hello' : undefined,
+      )
+    }
+    interrupted = !!interruption
     const id = next()
     const track = stream?.getAudioTracks().find((t) => t.readyState === 'live')
     if (!track) return stop('Microphone disconnected. Reconnect it and try again.')
     track.enabled = true
     context.resume().catch(() => {})
     capture?.port?.postMessage('reset')
-    let frames = [],
-      started = false,
-      voiced = 0,
+    let frames = interruption || [],
+      started = !!interruption,
+      voiced = interruption ? 0.16 : 0,
       silence = 0,
       noise = 0.0015
     let finished = false,
       heard = ''
+    const local = useDevice || modelReady || !!interruption
     const valid = () => id === epoch && active
 
     function listeningTitle() {
@@ -345,7 +359,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
           ? 'The spoken reply could not play. Read it below, then speak again.'
           : useDevice && !modelReady
             ? 'Speak now. On-device recognition will prepare in the background.'
-            : 'Speak naturally, then pause or tap Done.',
+            : 'Pause briefly when you’re finished.',
       )
     }
     const fallback = () => {
@@ -377,14 +391,12 @@ export function conversation({ button, bar, label, input, send, notify, canStart
       }, 2200)
     }
     listeningTitle()
-    setAction('Done', finish)
-    if (useDevice) warmModel()
+    if (interruption) setState('listening', 'I’m listening…', 'Go ahead, I stopped speaking.')
+    warmModel()
     onFrame = (data) => {
       if (!valid() || finished) return
       frames.push(data)
-      let energy = 0
-      for (const x of data) energy += x * x
-      const rms = Math.sqrt(energy / data.length)
+      const rms = energy(data)
       level(Math.min(1, Math.sqrt(rms) * 3))
       const dt = data.length / context.sampleRate
       if (rms > Math.max(0.004, noise * 3)) {
@@ -401,17 +413,17 @@ export function conversation({ button, bar, label, input, send, notify, canStart
         setState('listening', 'Hearing you…', 'Pause when you’re finished.')
       }
       if (!started && frames.length > 1.2 / dt) frames.shift()
-      if (started && silence >= 1.5) finish()
+      if (started && silence >= 1.05) finish()
     }
     timer = setTimeout(finish, 22000)
-    if (!useDevice) {
+    if (!local) {
       let mic
       try {
         mic = session = new Native()
       } catch {
         return fallback()
       }
-      mic.lang = tamil() ? 'ta-IN' : 'en-IN'
+      mic.lang = mode !== 'en' ? 'ta-IN' : 'en-IN'
       mic.interimResults = true
       mic.continuous = false
       mic.onstart = () => {
@@ -427,7 +439,12 @@ export function conversation({ button, bar, label, input, send, notify, canStart
           .join(' ')
           .trim()
         if (heard) showTranscript(heard)
-        if (results.length && results.every((r) => r.isFinal) && heard) deliver(heard)
+        if (results.length && results.every((r) => r.isFinal) && heard) {
+          // Recheck uncertain native transcripts in both supported languages.
+          if (voiced >= 0.16 && (modelReady || results[0][0].confidence < 0.78))
+            return transcribe(frames)
+          deliver(heard)
+        }
       }
       mic.onerror = mic.onend = () => {
         if (valid() && session === mic) fallback()
@@ -471,13 +488,16 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     return node
   }
 
-  async function start() {
+  async function start(guide = false) {
+    loginGuide = guide
     if (!canStart()) return notify('Wait for Genie to finish, then tap Talk.')
     if (input.value.trim()) return notify('Send or clear your draft before starting voice chat.')
     if (active) release()
     if (!bar.open) {
       showTranscript('')
-      replyText.textContent = greeting()
+      replyText.textContent = loginGuide
+        ? 'Hi, I’m Genie. Do you have an account, or would you like to create one?'
+        : greeting()
       clearApproval()
       bar.showModal()
     }
@@ -519,8 +539,9 @@ export function conversation({ button, bar, label, input, send, notify, canStart
         return
       }
       capture = node
-      // Open directly into a listening turn. Playback is reserved for responses.
-      listen(id)
+      mode = 'en'
+      language.textContent = 'Auto · English / தமிழ்'
+      listen(id, null, true)
     } catch (e) {
       if (id !== epoch) return
       stop(
@@ -534,7 +555,6 @@ export function conversation({ button, bar, label, input, send, notify, canStart
   }
 
   function changeMode() {
-    localStorage.twiggySpeech = language.value
     localStorage.twiggyLocal = String(offline.checked)
     if (!active) return
     quiet = 0
@@ -542,7 +562,7 @@ export function conversation({ button, bar, label, input, send, notify, canStart
     showTranscript('')
     listen(next())
   }
-  language.onchange = offline.onchange = changeMode
+  offline.onchange = changeMode
   button.onclick = () => (active ? stop() : start())
   end.onclick = back.onclick = () => stop()
   bar.addEventListener('cancel', (e) => {
@@ -559,16 +579,24 @@ export function conversation({ button, bar, label, input, send, notify, canStart
   window.addEventListener('pagehide', () => stop())
   return {
     stop,
+    guide: () => start(true),
     reply(result) {
       replyText.textContent = result.text
-      if (['preview', 'second'].includes(result.type)) {
+      if (['preview', 'second', 'offer'].includes(result.type)) {
         approvalMessage = result.type
-        approve.textContent = result.type === 'second' ? 'Confirm again' : 'Yes, place order'
+        approve.textContent =
+          result.type === 'offer'
+            ? 'Add dip · ₹' + result.extra.price
+            : result.type === 'second'
+              ? 'Confirm again'
+              : 'Yes, place order'
+        decline.textContent = result.type === 'offer' ? 'Skip dip' : 'Not now'
         approval.hidden = false
       } else clearApproval()
       speak(
-        spokenReply(result, tamilVoice() ? language.value : 'en'),
-        ['placed', 'cancelled', 'paused'].includes(result.type),
+        spokenReply(result, tamilVoice() ? mode : 'en'),
+        ['placed', 'cancelled'].includes(result.type),
+        tamilVoice() ? undefined : audioClip(result),
       )
     },
     get active() {

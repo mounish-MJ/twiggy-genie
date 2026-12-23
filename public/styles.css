@@ -1127,19 +1127,6 @@ input {
   height: 15px;
   color: #e8bc9e;
 }
-.voice-settings select {
-  width: auto;
-  font-size: 12px;
-  border: 0;
-  margin: 0;
-  padding: 0 2px;
-  background: transparent;
-  color: inherit;
-}
-.voice-settings option {
-  background: #24201e;
-  color: white;
-}
 .voice-device input {
   margin: 0;
 }
@@ -1514,4 +1501,46 @@ input {
     animation: none !important;
     transition: none !important;
   }
+}
+.voice-settings .detected {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #f8dac6;
+  font-size: 13px;
+  margin-inline: 6px;
+}
+.login-guide:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 17px;
+  padding: 14px 12px;
+  background: var(--pale);
+  border-radius: 16px;
+}
+.login-guide img {
+  width: 61px;
+}
+.login-guide p,
+.past p {
+  margin: 5px 0;
+  line-height: 1.45;
+  font-size: 14px;
+}
+.login-guide button {
+  margin: 6px 10px 0 0;
+  font-size: 13px;
+  padding: 4px 0;
+}
+.past {
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+.past summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.past b {
+  color: #9f3807;
 }

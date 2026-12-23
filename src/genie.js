@@ -1,5 +1,5 @@
 import { normalizeSpeech } from './tanglish.js'
-import { restaurants, menu, normalize } from './commerce.js'
+import { restaurants, catalogue as menu, normalize } from './commerce.js'
 import { discover, pitch } from './discovery.js'
 import { Fault } from './store.js'
 import { withTools } from './mcp.js'
@@ -93,6 +93,9 @@ function parse(s) {
     cuisines.find((c) => clean.includes(c)) ||
     (/dessert|sweet|meetha/.test(clean) ? 'desserts' : undefined)
   if (exact || general) f.query = exact || general[1].replace('prawns', 'prawn')
+  if (/\bfried chicken\b/.test(clean)) f.query = 'fried chicken'
+  else if (/\bdip\b/.test(clean) && !general && !/\b(no|without|skip|avoid|don't|do not)\b/.test(clean))
+    f.query = 'dip'
   if (cuisine && cuisine !== 'biryani') f.cuisine = cuisine
   return f
 }
@@ -137,6 +140,142 @@ async function turn(u, s, call, trace) {
   const ctx = u.chat
   const pending = ctx.pending
   delete ctx.pending
+  const extra = ctx.extra
+  delete ctx.extra
+  const review = async () => {
+    const { confirmation_id, expires_at, requires_second_confirmation, ...cart } =
+      await call('preview_order')
+    ctx.pending = confirmation_id
+    return reply(
+      'preview',
+      summary(cart) +
+        '. ' +
+        (requires_second_confirmation ? 'This is above ₹2,000 and needs two approvals. ' : '') +
+        'Place this order?',
+      { cart, expires_at },
+    )
+  }
+  // An offer consumes its own turn. It never creates a checkout confirmation.
+  async function afterAdd(cart) {
+    const main = cart.items.find((i) => i.name === 'Crispy Fried Chicken')
+    if (
+      !main ||
+      cart.items.length !== 1 ||
+      /\b(?:no|without|skip) (?:the |any )?(?:dip|extras?)\b/.test(s)
+    )
+      return review()
+    const remaining = Math.min(ctx.limit ?? Infinity, cart.budget) - cart.total
+    if (remaining <= 0) return review()
+    const { dishes } = await call('get_menu', {
+      restaurant_id: main.restaurant_id,
+      query: 'dip',
+      max_price: remaining,
+      exclude_allergens: ctx.exclude || [],
+      diet: ctx.diet,
+      max_eta_minutes: ctx.eta,
+    })
+    const dip = dishes.find((d) => d.name === 'Garlic Yogurt Dip')
+    if (!dip) return review()
+    ctx.extra = { id: dip.id, expires: Date.now() + 300000 }
+    return reply(
+      'offer',
+      summary(cart) +
+        '. Would you like a ' +
+        dip.name +
+        ' for ₹' +
+        dip.price +
+        ' extra? That would bring the total to ₹' +
+        (cart.total + dip.price) +
+        '.',
+      { cart, extra: dip },
+    )
+  }
+  if (extra) {
+    const accept =
+      /^(?:yes(?:,? (?:please|add (?:it|the dip)))?|yeah|sure|add (?:it|one|the dip)|haan|ok(?:ay)?|go ahead)$/.test(
+        s,
+      )
+    const decline =
+      /^(?:no(?:,? (?:thanks|thank you|dip|just (?:the )?chicken))?|skip(?: it| the dip)?|(?:without|remove|skip|don't add) (?:the )?dip|just (?:the )?(?:fried )?chicken|not now|nope)$/.test(
+        s,
+      )
+    if (accept || decline) {
+      if (Date.now() >= extra.expires) return ask('That offer expired. Shall we review your cart?')
+      if (accept) await call('add_to_cart', { dish_id: extra.id, quantity: 1 })
+      return review()
+    }
+    if (
+      /^(?:how much|how expensive|what.s (?:the )?(?:cost|price)|what is (?:it|that|the dip)|what.s in|what does it cost|does it contain|is it|tell me about)/.test(
+        s,
+      )
+    ) {
+      if (extra.expires <= Date.now()) return ask('That offer expired. Shall we review your cart?')
+      const dip = menu.get(extra.id)
+      const cart = await call('view_cart')
+      ctx.extra = extra
+      return reply(
+        'offer',
+        'The ' +
+          dip.name +
+          ' lists dairy and costs ₹' +
+          dip.price +
+          '. Your cart is still ₹' +
+          cart.total +
+          '. Would you like to add the dip?',
+        { cart, extra: dip, details: true },
+      )
+    }
+  }
+  if (
+    /^(?:what (?:did we discuss|was i ordering|did i ask for)|remember (?:me|our chat)|where were we|continue|resume|last conversation)(?: last time)?$/.test(
+      s,
+    )
+  ) {
+    const current = await call('view_cart')
+    if (current.items.length) return review()
+    const last = u.history?.at(-1) ?? u.archives?.at(-1)?.at(-1)
+    return ask(
+      last
+        ? 'Last time you said “' + last.message + '”. What would you like to pick up from there?'
+        : 'This is our first chat. What would you like to eat?',
+    )
+  }
+  if (/^(?:wait|hold on|one moment|stop talking|pause|just a second)$/.test(s))
+    return ask('Of course. What would you like to change?')
+  if (/^(?:i (?:like|love|prefer)|remember (?:that )?i (?:like|love|prefer)) /.test(s)) {
+    const preference = parse(s)
+    if (preference.query || preference.cuisine || preference.max_spice || preference.min_spice) {
+      delete ctx.options
+      u.taste = {
+        query: preference.query,
+        cuisine: preference.cuisine,
+        min_spice: preference.min_spice,
+        max_spice: preference.max_spice,
+      }
+      return ask('I’ll remember that. Would you like to see some options now?')
+    }
+  }
+  if (/^(?:forget my (?:food )?preferences|forget my tastes)$/.test(s)) {
+    delete u.taste
+    return ask('I’ve cleared your taste preferences. What sounds good today?')
+  }
+  if (
+    u.taste &&
+    (/^(?:recommend something|suggest something|what would i like|something i like|surprise me)$/.test(
+      s,
+    ) ||
+      (yes.test(s) && u.history?.at(-1)?.text.includes('I’ll remember that')))
+  ) {
+    s = [
+      'show me',
+      u.taste.query,
+      u.taste.cuisine,
+      u.taste.max_spice ? 'mild' : '',
+      u.taste.min_spice ? 'spicy' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
   const previous = ctx.followup
   delete ctx.followup
   const wantsAdvice = restaurantRequest(s) && !parse(s).restaurant_id && !/\btwiggy\b/.test(s)
@@ -309,6 +448,7 @@ async function turn(u, s, call, trace) {
   }
   if (/^(no|no thanks|nahi|stop|never mind|nevermind|cancel)$/.test(s)) {
     delete u.preview
+    delete ctx.options
     return reply('paused', 'No order placed. You can edit your cart or clear it.')
   }
   if (/^(?:please )?(?:cancel (?:my |the |last )*order|order cancel(?: kar do)?)(?: please)?$/.test(s)) {
@@ -322,19 +462,6 @@ async function turn(u, s, call, trace) {
       'tracking',
       'Your latest order is ' + result.order.status.toLowerCase().replaceAll('_', ' ') + '.',
       result,
-    )
-  }
-  const review = async () => {
-    const { confirmation_id, expires_at, requires_second_confirmation, ...cart } =
-      await call('preview_order')
-    ctx.pending = confirmation_id
-    return reply(
-      'preview',
-      summary(cart) +
-        '. ' +
-        (requires_second_confirmation ? 'This is above ₹2,000 and needs two approvals. ' : '') +
-        'Place this order?',
-      { cart, expires_at },
     )
   }
   if (/^(?:please )?(?:clear(?: (?:my |the )?cart)?|empty (?:my |the )?cart|remove all)$/.test(s)) {
@@ -365,9 +492,9 @@ async function turn(u, s, call, trace) {
   if (selected && ctx.options) {
     const id = ctx.options[selected - 1]
     if (!id) return ask('Which listed dish would you like?')
-    await call('add_to_cart', { dish_id: id, quantity: ctx.optionCount })
+    const added = await call('add_to_cart', { dish_id: id, quantity: ctx.optionCount })
     delete ctx.options
-    return review()
+    return afterAdd(added)
   }
   const browse = !!ctx.options && /what else|other options|more options/.test(s)
   if (browse) s = 'show meal options'
@@ -386,7 +513,7 @@ async function turn(u, s, call, trace) {
     i.name
       .toLowerCase()
       .split(' ')
-      .some((w) => w.length > 3 && s.includes(w)),
+      .some((w) => (w.length > 3 || w === 'dip') && s.includes(w)),
   )
   const target = named.length === 1 ? named[0] : current.items.length === 1 ? current.items[0] : null
   if (remove || resize || change) {
@@ -553,9 +680,9 @@ async function turn(u, s, call, trace) {
       first.eta_minutes +
       ' minutes away. They serve ' +
       shop.cuisine +
-      ' food, and this dish is rated ' +
-      first.rating +
-      ' out of 5. '
+      (first.rating
+        ? ' food, and this dish is rated ' + first.rating + ' out of 5. '
+        : ' food. This is a new special. ')
     const next = second
       ? 'Or try ' +
         second.name +
@@ -566,29 +693,49 @@ async function turn(u, s, call, trace) {
     return reply('suggestions', lead + next, { options })
   }
   const pick = choices[0]
-  await call('add_to_cart', {
+  const added = await call('add_to_cart', {
     dish_id: pick.id,
     quantity,
     ...(change ? { replace_dish_id: target.id } : {}),
   })
   Object.assign(ctx, { limit, exclude: f.exclude_allergens, diet: f.diet, eta: f.max_eta_minutes })
-  return review()
+  return afterAdd(added)
 }
 export async function respond(user, message, trace) {
   const backup = structuredClone(user)
-  const s = normalizeSpeech(message)
+  let s = normalizeSpeech(message)
     .trim()
     .toLowerCase()
     .replace(/\b(mujhe|mere liye|please get me)\b/g, '')
     .trim()
     .replace(/[.?!,]+$/, '')
     .replace(/\s+/g, ' ')
+  const comfort = /\b(?:stressed|exhausted|tired|sad|rough day|bad day|feeling low|upset)\b/.test(s)
+  const rush = /\b(?:starving|in a hurry|rushed|in a rush)\b/.test(s)
+  const celebrate = /\b(?:celebrating|birthday|celebrate)\b/.test(s)
+  if (
+    (comfort || rush || celebrate) &&
+    !parse(s).query &&
+    !/\b(?:cancel|clear|remove|don't|never|do not|no food)\b/.test(s)
+  )
+    s = 'suggest ' + (rush ? 'fastest' : celebrate ? 'sweet' : 'mild') + ' meal ' + s
   try {
-    return await withTools(user, trace, (call) => turn(user, s, call, trace))
+    const result = await withTools(user, trace, (call) => turn(user, s, call, trace))
+    if (result.type === 'suggestions' || result.type === 'preview')
+      result.text =
+        (rush
+          ? 'Let’s get you fed quickly. '
+          : comfort
+            ? 'Sounds like a tough day. Let’s keep this easy. '
+            : celebrate
+              ? 'That calls for a treat! '
+              : '') + result.text
+    return result
   } catch (e) {
     if (!(e instanceof Fault)) throw e
     Object.assign(user, backup)
     delete user.chat.pending
+    delete user.chat.extra
     delete user.preview
     return refuse(e.message)
   }

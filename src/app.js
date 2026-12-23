@@ -56,11 +56,30 @@ function state(u) {
     orders: u.orders.map((o) => status(o)),
   }
 }
-app.get('/api/me', (req, res) => res.json(state(req.account.user)))
-app.post('/api/new_chat', async (req, res) => {
+app.get('/api/me', (req, res) => {
   const u = req.account.user
+  const valid =
+    (u.chat.pending &&
+      u.chat.pending === u.preview?.confirmation_id &&
+      u.preview.expires_at > Date.now()) ||
+    u.chat.extra?.expires > Date.now()
+  res.json({
+    ...state(u),
+    history: u.history || [],
+    turn: valid ? u.chat.turn : null,
+    previous: u.archives?.length || 0,
+  })
+})
+app.get('/api/conversations', (req, res) => res.json(req.account.user.archives || []))
+function archive(u) {
+  if (u.history?.length) u.archives = [...(u.archives || []), u.history].slice(-5)
+  u.history = []
   u.chat = {}
   delete u.preview
+}
+app.post('/api/new_chat', async (req, res) => {
+  const u = req.account.user
+  archive(u)
   await save(req.account)
   res.json(state(u))
 })
@@ -80,8 +99,7 @@ app.put('/api/profile', async (req, res) => {
     if (!(e instanceof Fault)) throw e
     u.cart = []
   }
-  delete u.preview
-  u.chat = {}
+  archive(u)
   await save(req.account)
   res.json(state(u))
 })
@@ -102,9 +120,15 @@ app.post('/api/chat', async (req, res) => {
   const u = req.account.user
   const send = stream(res)
   // Bind a browser's approval to the turn displayed in that tab.
-  if ('turn' in req.body && req.body.turn !== u.chat.turn) delete u.chat.pending
+  if ('turn' in req.body && req.body.turn !== u.chat.turn) {
+    delete u.chat.pending
+    delete u.chat.extra
+  }
   const result = await respond(u, message, (t) => send('tool', t))
-  if (u.chat.pending) result.turn = u.chat.turn = random()
+  if (u.chat.pending || u.chat.extra) result.turn = u.chat.turn = random()
+  else delete u.chat.turn
+  const { text, type } = result
+  u.history = [...(u.history || []), { message, text, type, time: Date.now() }].slice(-30)
   await save(req.account)
   for (const part of result.text.match(/\S+\s*/g) || []) {
     send('delta', part)

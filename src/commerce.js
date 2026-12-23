@@ -20,7 +20,35 @@ export const restaurants = raw.map(
 )
 export const menu = new Map(dishes.map((d) => [d.id, d]))
 const shops = new Map(restaurants.map((r) => [r.id, r]))
-const byShop = Map.groupBy(dishes, (d) => d.restaurant_id)
+// Optional demo specials. Keep the supplied 3,000 records intact. One open
+// chicken kitchen in each city has this pairing. IDs and prices are stable.
+const specials = ['R037', 'R008', 'R021', 'R010', 'R005', 'R120'].flatMap((restaurant_id, i) => {
+  const base = { restaurant_id, jain_friendly: false, rating: 0 }
+  return [
+    {
+      ...base,
+      id: 'D' + (8000 + i * 2),
+      name: 'Crispy Fried Chicken',
+      veg_type: 'nonveg',
+      allergens: ['gluten', 'egg'],
+      price: 249,
+      prep_minutes: 15,
+      spice_level: 3,
+    },
+    {
+      ...base,
+      id: 'D' + (8001 + i * 2),
+      name: 'Garlic Yogurt Dip',
+      veg_type: 'veg',
+      allergens: ['dairy'],
+      price: 35,
+      prep_minutes: 2,
+      spice_level: 1,
+    },
+  ]
+})
+export const catalogue = new Map([...menu, ...specials.map((d) => [d.id, d])])
+const byShop = Map.groupBy([...catalogue.values()], (d) => d.restaurant_id)
 const centres = {
   Bengaluru: [12.9716, 77.5946],
   Mumbai: [19.076, 72.8777],
@@ -169,7 +197,7 @@ const filters = {
   max_spice: stars.optional(),
 }
 const contains = (a, b) => a.toLowerCase().includes(b.toLowerCase())
-function listingFor(r, p, f) {
+function listingFor(r, p, f, fullMenu = false) {
   const extra = {
     diet: f.veg && f.diet !== 'jain' ? 'veg' : f.diet || p.diet,
     allergens: normalize(f.exclude_allergens || []),
@@ -180,6 +208,7 @@ function listingFor(r, p, f) {
     .map((d) => ({ ...d, eta_minutes: d.prep_minutes + trip.travel_minutes }))
     .filter(
       (d) =>
+        (fullMenu || menu.has(d.id) || (f.query && contains(d.name, f.query))) &&
         allowed(d, p) &&
         allowed(d, extra) &&
         d.price <= Math.min(f.max_price ?? Infinity, p.budget) &&
@@ -225,7 +254,7 @@ export function cart(u, lines = u.cart) {
     total = 0,
     eta_minutes = 0
   const items = lines.map(({ dish_id, quantity }) => {
-    const d = menu.get(dish_id)
+    const d = catalogue.get(dish_id)
     check(d, 'Dish not found')
     check(!r || r.id === d.restaurant_id, 'Choose items from one restaurant or clear the cart first.')
     r = shops.get(d.restaurant_id)
@@ -255,9 +284,9 @@ function edit(u, { dish_id, quantity = 1, operation = 'add', restaurant_id, repl
   let next = structuredClone(u.cart)
   if (operation === 'clear') next = []
   else {
-    check(dish_id && menu.has(dish_id), 'Provide a valid dish_id.')
+    check(dish_id && catalogue.has(dish_id), 'Provide a valid dish_id.')
     check(
-      !restaurant_id || restaurant_id === menu.get(dish_id).restaurant_id,
+      !restaurant_id || restaurant_id === catalogue.get(dish_id).restaurant_id,
       'Dish does not belong to this restaurant.',
     )
     if (replace_dish_id) {
@@ -282,6 +311,7 @@ function edit(u, { dish_id, quantity = 1, operation = 'add', restaurant_id, repl
   delete u.preview
   if (!next.length) u.chat = {}
   delete u.chat.pending
+  delete u.chat.extra
   return result
 }
 function preview(u) {
@@ -366,7 +396,7 @@ export const tools = {
     ({ profile: p }, f) => {
       const r = shops.get(f.restaurant_id)
       check(r?.city === p.city, 'Restaurant not found in your city.')
-      const { dishes, ...restaurant } = listingFor(r, p, f)
+      const { dishes, ...restaurant } = listingFor(r, p, f, true)
       return {
         restaurant,
         dishes: r.rating >= (f.min_rating ?? 0) && contains(r.cuisine, f.cuisine || '') ? dishes : [],

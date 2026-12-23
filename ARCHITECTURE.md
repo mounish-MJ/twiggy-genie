@@ -33,7 +33,7 @@ flowchart LR
 
 ## Data model and isolation
 
-Static imports preserve the 120 restaurant IDs and 3,000 dish IDs. Each process indexes dishes by restaurant and ID. The restaurant projection discards all descriptions before search. The agent has no channel for interpreting those fields, including the injected text in R007.
+Static imports preserve the 120 restaurant IDs and 3,000 dish IDs. Each process indexes dishes by restaurant and ID. D8000–D8011 are simulated chicken and dip specials across six restaurants. The seed map stays unchanged. The restaurant projection discards all descriptions before search. The agent has no channel for interpreting those fields, including the injected text in R007.
 
 Each private account document contains an optional email and salted scrypt password hash, up to five hashed session secrets with expiry, profile, cart lines, a pending preview, conversation context, optional invite and order snapshots. The login lookup key is derived from the normalized email. Guest keys are random. A bearer consists of the lookup key and a random secret. Knowing a key alone gives no access. Orders are located only inside the authenticated account.
 
@@ -41,11 +41,15 @@ A cart line stores just a dish ID and quantity. All pricing, diet, city, restaur
 
 Local SQLite uses a primary key and version-checked UPDATE. Production reads uncached private Vercel Blob documents and uses the previous ETag as an ifMatch condition. Concurrent edits conflict instead of silently overwriting each other. Each remote write commits before returning success. A chat turn executes against a request-local copy via the same SDK tool registry and commits once. A failed multi-item reorder restores the original state. The UI treats tool progress as provisional until the done event arrives.
 
+The account holds up to 30 current exchanges and five archived threads. New chat and profile edits archive the previous thread, discard pending actions and preserve explicit taste memory. Reload restores the current text and only unexpired actions. Archive views are read-only. The planner uses a structured taste preference for broad recommendations and recognizes explicit mood and urgency phrases. It never executes archived messages.
+
 ## Asking, acting and consent
 
 Genie uses a deterministic language parser and tool planner. It extracts quantities, prices, spice, diet, allergens, cuisine, named dishes, time limits and action words. It consults cart context for pronouns and edits. An ambiguous request gets one targeted question. A browsing request offers selectable matches. An order request ranks filtered results and adds a match. Ranking combines dish and restaurant ratings, ETA, and a meal-time preference. “Fastest” and “cheapest” override that ranking.
 
 A dish swap is one replacement mutation. A requested total is divided across portions after subtracting other cart items. The profile budget is a hard ceiling. A past order can be restored only through fresh eligibility checks. No match leads to a refusal or question. The planner has limited vocabulary and can miss unusual wording or compound orders. For complex requests use one change at a time.
+
+For fried chicken, Genie checks the same restaurant’s menu against remaining budget, dietary, allergen and ETA constraints. An eligible dip gets a five-minute offer bound to the current turn. A price question leaves the offer open. A separate affirmative response adds it. Declining skips it. Both paths preview the final cart. Any cart mutation revokes the offer.
 
 1. Preview validates the entire cart and stores a random 256-bit ID with the full summary for five minutes.
 2. Genie shows the summary. Only a separate affirmative turn can spend the pending ID. The browser also returns the displayed turn identifier to prevent an old tab approving a different preview.
@@ -67,9 +71,11 @@ This is a demonstration with simulated orders and no payments. A private per-use
 
 ## Spoken conversation and nearby advice
 
-Talk opens a dedicated voice dialog and requests the microphone on the user gesture. The first turn begins with listening. It disables the input track during playback and while Genie processes a message. A playback watchdog and the Listen now control recover from missed speech completion events. Each transition increments a turn counter so late callbacks cannot send audio after a stop or restart.
+Talk opens the voice dialog and requests microphone access. A login guide can route the customer to the right form, stopping capture before credentials. Common English prompts play bundled Kokoro WAVs. The browser synthesizes dynamic speech and Tamil prompts using available voices. A watchdog handles lost completion events. Each transition increments a counter so expired callbacks cannot send a turn.
 
-During listening, an AudioWorklet supplies short frames for a responsive orb, waveform, meter and pause detection. It uses an adaptive threshold to detect quieter speech. A turn allows 22 seconds to begin speaking and 25 seconds of active speech. The default path accepts final browser transcripts only. If recognition fails or stalls, Genie resamples buffered speech to 16 kHz and transcribes it in a dedicated WebAssembly worker with quantized multilingual Whisper Base. Choosing on-device speech bypasses the browser recognition service. The worker prepares the model while the user speaks, downloads same-origin assets in resumable chunks and shares one model per session. The chat API receives text. Both paths use the same cart and confirmation rules. Tamil and Tanglish share the Tamil recognizer and a vocabulary of Tamil-script and Romanized food requests. The voice dialog shows the transcript and order preview, with explicit approval and refusal controls.
+The audio worklet feeds the orb, waveform and energy detector. During playback an echo-cancelled track keeps about 550 ms of rolling audio. About 160 ms of sustained voice energy pauses the speaker and passes those frames to local recognition. Speaker leakage and background noise can still cause false starts. During listening, a pause of about one second ends the turn. The limits are 22 seconds to begin and 25 seconds of speech. Capture is muted during processing.
+
+The browser can supply final transcripts while the quantized Whisper Base worker prepares its cached files. On-device mode bypasses the browser recognizer. Failed recognition, interruptions and uncertain results use buffered audio resampled to 16 kHz. The decoder chooses the stronger Tamil or English language token and transcribes in one pass. Tamil script and common Latin spellings guide reply language per turn. Only text reaches the commerce planner. Spoken and typed messages use identical tool and approval rules.
 
 Checkout, cancellation, repeated silence, a stop command, a hidden tab or manual stop ends the session, releases the microphone and terminates the worker. The [browser test](tests/voice-browser.js) checks turn taking with simulated speech interfaces. The [audio test](tests/microphone.js) drives Chrome’s virtual microphone with a WAV through real capture, local inference and the chat API. Neither measures physical microphone or speaker quality.
 
