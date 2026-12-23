@@ -15,19 +15,19 @@ Open the site as a guest or use **Sign in → Create account**. Set your city, a
 Expand the tool trace. Review the price and arrival time before saying “yes”. To try edits, use a ₹1,500 budget, clear the cart and ask for “spicy paneer”, then “swap the paneer for something less spicy” and “make it two”. Try “track order”, “cancel my order” before preparation, or “my usual” after a previous order.
 
 - **Group orders** start with a dish in the cart. Select **Start group order**, copy the link and open it in a separate session. Only the host checks out.
-- **Talk** opens the voice screen. Allow microphone access to hear “Hi! How can I help you today?” Speak in English, Tamil or Tanglish. You can interrupt by speaking while Genie talks. Pause briefly to send a turn or tap **Back to chat** to end capture.
+- **Talk** opens a small animated assistant above the composer. Grant microphone access, then speak naturally. It keeps listening between turns and after checkout. Interrupt it by speaking, or press the × on the orb to finish.
 - **[Sign in](docs/login.png)** starts spoken guidance. Select **Talk to Genie** for help choosing an account, registration or guest access. The microphone closes before credential entry. **Fill manually** silences guidance. Always type credentials privately.
 - **Conversation history** restores your current chat after reload. The clock icon shows up to five previous chats. Each keeps up to 30 exchanges. Signed-in conversations follow your account. Guest history needs the original session. Try “I prefer spicy food”, then “recommend something” in a new chat. “Forget my tastes” removes that preference. Past chat text is retained separately.
 - **Optional extras** can be tried on a non-vegetarian profile with at least ₹284 available. Say “order fried chicken”, ask “how much is it?” and accept or decline the dip. The next preview requires separate checkout approval. The original dataset lacks this pairing, so each city has two simulated menu specials, Crispy Fried Chicken at ₹249 and Garlic Yogurt Dip at ₹35. They appear in matching searches and restaurant menus. The original 3,000 records are unchanged.
-- **Explore restaurants near me** asks for an area in your saved city. Try Koramangala in Bengaluru. Genie checks [public neighbourhood listings](https://magicpin.in/india/Bangalore/Koramangala/Restaurant/) and restaurant menu pages, then links its source. It considers ratings, listed cuisines, popular items, dietary tags and prices. Third-party items are advice only. Ask for Twiggy options to switch back to ordering. If the directory is unavailable, rate-limited or missing a menu, Genie says what it could verify. Prices and availability can change.
+- **Explore restaurants near me** requests browser location permission and displays restaurant cards, menu highlights, ratings where published, and directions. Try “restaurants near me” or “restaurants in Adyar, Chennai”. The search location appears in the header. Change delivery coordinates separately under Preferences with **Use my current location**. Public Swiggy listings are dated snapshots in [external-restaurants.json](data/external-restaurants.json). Other areas use the public magicpin listing and map-based OpenStreetMap discovery when available. External restaurant links open their source so the user can check availability and prices. [Swiggy MCP access](https://mcp.swiggy.com/builders/access/) requires developer approval. [Zomato MCP](https://github.com/Zomato/mcp-server-manifest) currently restricts third-party apps, so Zomato is linked for browsing.
 - **Hinglish** supports common phrases such as “mujhe kuch tikha chahiye”, “do paneer”, “meetha” and “haan”. Meal suggestions change with Indian local time.
 - On [mobile](docs/mobile.png), tap the shopping bag for your cart and preferences.
 
-Genie uses a deterministic natural-language planner with the official MCP client. It runs without an LLM key. Language coverage is bounded. It works best with one edit per turn. External MCP assistants can use their own models.
+Genie combines a deterministic commerce planner using the official MCP client with a learned intent classifier. A frozen [MiniLM-L6 encoder](https://huggingface.co/Xenova/all-MiniLM-L6-v2) was downloaded in quantized form and given a trained linear classification head for discovery, suggestions, tracking, cart review, help and other requests. The head was fitted on 85 example utterances and evaluated on 14 held-out phrases (14/14 classification accuracy on this small authored split). Its prediction can help route a read-only request when the commerce planner has no specific match. It has no authority to add items or approve an order. The system uses no paid LLM key. Speech and semantic routing have limited vocabulary. External MCP assistants can use their own models.
 
 ### Voice and language
 
-The [voice screen](docs/voice.png) shows listening and speaking states, live microphone activity and the latest exchange.
+The [voice dock](docs/voice.png) shows listening and speaking states while Genie displays restaurant results, cart contents and confirmation controls in the main UI.
 
 Try “எனக்கு ஒரு மசாலா தோசை வேண்டும்” or “Enakku oru masala dosa order pannunga”. With a ₹1,500 budget, say “rendu pannunga” to change the quantity. Check the preview, then say “ஆமாம்” to approve or “வேண்டாம்” to decline. Genie detects the language on each turn. The local model chooses between Tamil and English, and the planner also recognizes common Romanized Tamil phrases. Common prompts and previews use a Tamil system voice when available. Other replies and devices without that voice use English. Mixed-language transcription can miss words, especially dish names.
 
@@ -35,7 +35,9 @@ Try “எனக்கு ஒரு மசாலா தோசை வேண்ட
 
 Genie reacts to words like “tired”, “in a hurry” and “birthday”. It does not infer feelings from audio.
 
-Browser speech services may process audio remotely. Select **On-device speech** in the voice screen to use local Whisper recognition. In the default mode the browser recognizer can handle the first turn while Whisper loads. After loading, or when interrupted or the recognizer fails, Genie uses Whisper. The first use downloads about 100 MB of model and runtime files in the background. Completed pieces are cached when browser storage is available. On-device mode sends the transcript to Genie and keeps the audio in the browser. If the meter stays flat, check input selection and site permissions, close other calls and retry in a secure browser tab.
+Browser speech services may process audio remotely. Genie selects recognition automatically and falls back to local multilingual Whisper Base if needed. The first fallback needs about 100 MB of model and runtime files, cached where available. The semantic encoder needs a further 23 MB when warming. Local recognition keeps captured audio in the browser and sends the transcript to Genie. If speech stalls, check microphone permission and input selection. The voice dock remains visible through silent periods and completed orders until stopped. Switching away pauses capture.
+
+When a nearby request is made, browser location is sent directly to the [BigDataCloud client-side geocoder](https://www.bigdatacloud.com/docs/free-api/free-reverse-geocode-to-city-api) with the device’s permission. Only the resulting locality/city and rounded coordinates go to Twiggy. Map results use [Photon](https://github.com/komoot/photon) and [OpenStreetMap Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API), bounded and cached for occasional demo queries. Production-scale usage would require a hosted or permitted dedicated provider. Map entries may not have menu, rating or availability information.
 
 ## Run locally
 
@@ -107,6 +109,8 @@ npm run eval
 npm run build
 node tests/browser.js                    # installed Chrome required
 node tests/welcome-browser.js            # login guide, manual entry, history
+node tests/explore-browser.js            # GPS permission, visible results and new location
+node tests/intent-browser.js             # actual MiniLM browser inference
 node tests/voice-browser.js              # simulated speech in a mobile viewport
 node tests/voice-playback.js             # real playback with simulated input
 node tests/voice-offer.js                # language changes and separate add-on consent

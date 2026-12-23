@@ -1,0 +1,163 @@
+[
+  {
+    "city": "Chennai",
+    "area": "Adyar",
+    "name": "Adyar Sree Bhavan",
+    "rating": null,
+    "cuisine": "South Indian, Chinese",
+    "url": "https://www.swiggy.com/city/chennai/adyar-sree-bhavan-adyar-rest30150",
+    "dishes": [{ "name": "Masala Dosa", "price": 110, "veg": true, "popular": true }],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Chennai",
+    "area": "Adyar",
+    "name": "Shree Mithai",
+    "rating": 4.7,
+    "cuisine": "Sweets, Chaat",
+    "url": "https://www.swiggy.com/city/chennai/adyar-chennai-order-online",
+    "dishes": [],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Chennai",
+    "area": "Adyar",
+    "name": "A2B - Adyar Ananda Bhavan",
+    "rating": 4.5,
+    "cuisine": "South Indian, Sweets",
+    "url": "https://www.swiggy.com/city/chennai/adyar-chennai-order-online",
+    "dishes": [],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Bengaluru",
+    "area": "Koramangala",
+    "name": "Sree Krishna Kafe",
+    "rating": 4.5,
+    "cuisine": "South Indian",
+    "url": "https://www.swiggy.com/city/bangalore/sree-krishna-kafe-koramangala-rest325",
+    "dishes": [
+      { "name": "Masala Dosa", "price": 145, "veg": true, "popular": true },
+      { "name": "Rava Dosa", "price": 140, "veg": true }
+    ],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Bengaluru",
+    "area": "Koramangala",
+    "name": "Sagar Fast Food",
+    "rating": 4.6,
+    "cuisine": "Chinese, South Indian",
+    "url": "https://www.swiggy.com/city/bangalore/sagar-fast-food-adugodi-koramangala-rest113839",
+    "dishes": [{ "name": "Plain Dosa", "price": 100, "veg": true }],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Bengaluru",
+    "area": "Koramangala",
+    "name": "Cafe Amudham",
+    "rating": 4.4,
+    "cuisine": "South Indian, Snacks",
+    "url": "https://www.swiggy.com/city/bangalore/cafe-amudham-koramangala-rest660675",
+    "dishes": [
+      { "name": "Ghee Masala Dosa", "price": 227, "veg": true, "popular": true },
+      { "name": "Ghee Pudi Masala Dosa", "price": 236, "veg": true, "popular": true }
+    ],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Delhi",
+    "area": "Connaught Place",
+    "name": "Mughlai Junction",
+    "rating": 4.4,
+    "cuisine": "Mughlai, North Indian",
+    "url": "https://www.swiggy.com/city/delhi/mughlai-junction-connaught-place-rest8561",
+    "dishes": [
+      { "name": "Veg Thali", "price": 330, "veg": true, "popular": true },
+      { "name": "Achari Paneer Tikka", "price": 280, "veg": true }
+    ],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Delhi",
+    "area": "Connaught Place",
+    "name": "Natural Ice Cream",
+    "rating": 4.7,
+    "cuisine": "Desserts, Ice Cream",
+    "url": "https://www.swiggy.com/city/delhi/connaught-place-order-online",
+    "dishes": [],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Mumbai",
+    "area": "Bandra West",
+    "name": "K Bhagat Tarachand",
+    "rating": 4.5,
+    "cuisine": "Chinese, Indian",
+    "url": "https://www.swiggy.com/city/mumbai/k-bhagat-tarachand-malad-west-bandra-west-rest283404",
+    "dishes": [
+      { "name": "Rabdi", "price": 350, "veg": true, "popular": true },
+      { "name": "Sarso Ka Saag", "price": 450, "veg": true }
+    ],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Mumbai",
+    "area": "Bandra West",
+    "name": "Ray's Cafe and Pizzeria",
+    "rating": 4.5,
+    "cuisine": "Italian, American",
+    "url": "https://www.swiggy.com/city/mumbai/rays-cafe-and-pizzeria-bandra-west-rest7334",
+    "dishes": [],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Pune",
+    "area": "Viman Nagar",
+    "name": "Classic Pani Puri",
+    "rating": 4.3,
+    "cuisine": "Chaat, Snacks",
+    "url": "https://www.swiggy.com/city/pune/classic-pani-puri-viman-nagar-rest108029",
+    "dishes": [
+      { "name": "Pav Bhaji", "price": 150, "veg": true },
+      { "name": "Tawa Pulao", "price": 159, "veg": true }
+    ],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Pune",
+    "area": "Viman Nagar",
+    "name": "Bengali Sweets And Foods",
+    "rating": 4.2,
+    "cuisine": "Bengali, Sweets",
+    "url": "https://www.swiggy.com/city/pune/bengali-sweets-and-foods-viman-nagar-rest121137",
+    "dishes": [
+      { "name": "Lachha Paratha", "price": 45, "veg": true, "popular": true },
+      { "name": "Bengali Chicken Biryani", "price": 220, "veg": false, "popular": true }
+    ],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  },
+  {
+    "city": "Hyderabad",
+    "area": "Madhapur",
+    "name": "The Rameshwaram Cafe",
+    "rating": null,
+    "cuisine": "South Indian",
+    "url": "https://www.swiggy.com/city/hyderabad/the-rameshwaram-cafe-cyber-hills-colony-madhapur-rest842174",
+    "dishes": [],
+    "source": "Swiggy",
+    "asOf": "2026-12-23"
+  }
+]

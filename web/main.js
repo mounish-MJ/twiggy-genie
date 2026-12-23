@@ -1,3 +1,6 @@
+import { deviceLocation } from './location.js'
+import { warmIntent, intentHint } from './intent.js'
+import { nearbyRequest, restaurantRequest } from '../src/locations.js'
 import { conversation } from './voice.js'
 import { speakLine } from './playback.js'
 import {
@@ -72,7 +75,8 @@ let turn = null,
   token = localStorage.twiggy,
   busy = false,
   timer,
-  watching
+  watching,
+  exploring
 const modal = $('dialog'),
   body = $('#modalBody'),
   input = $('#input'),
@@ -131,7 +135,15 @@ function lock(value) {
 function render() {
   const { cart, profile: p, email } = state
   const count = cart.items.reduce((n, d) => n + d.quantity, 0)
-  $('#city').textContent = p.city
+  $('#city').textContent = exploring?.area
+    ? exploring.area + ', ' + exploring.city
+    : exploring?.city || p.city
+  $('#location').title = exploring
+    ? 'Exploring ' +
+      [exploring.area, exploring.city].filter(Boolean).join(', ') +
+      ' · Delivery preferences: ' +
+      p.city
+    : 'Location and delivery preferences'
   $('#badge').textContent = count + ' item' + (count === 1 ? '' : 's')
   $('#count').textContent = count
   $('#login span').textContent = email ? 'Account' : 'Sign in'
@@ -220,6 +232,7 @@ function append(className, text = '') {
 function reset() {
   talk.stop()
   turn = null
+  exploring = null
   msgs.replaceChildren()
   $('#welcome').hidden = false
   input.value = ''
@@ -237,6 +250,116 @@ function decisionButtons(type) {
     '</button>'
   )
 }
+function externalLink(url) {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' &&
+      [
+        'www.swiggy.com',
+        'magicpin.in',
+        'www.openstreetmap.org',
+        'www.zomato.com',
+        'www.google.com',
+      ].includes(parsed.hostname)
+      ? parsed.href
+      : ''
+  } catch {
+    return ''
+  }
+}
+function discoveryPanel(result) {
+  const places = result.places ?? (result.place ? [result.place] : [])
+  const loc = result.location || exploring
+  const title = loc ? [loc.area, loc.city].filter(Boolean).join(', ') : 'Nearby restaurants'
+  const panel = document.createElement('section')
+  panel.className = 'explore-panel'
+  panel.setAttribute('aria-label', 'Restaurant search results')
+  const q = encodeURIComponent('restaurants in ' + title)
+  panel.innerHTML =
+    '<div class="explore-head"><strong>' +
+    esc(title) +
+    '</strong><span>' +
+    places.length +
+    ' found</span></div>' +
+    places
+      .map((p, index) => {
+        const link = externalLink(p.url)
+        const name = esc(p.name)
+        const map =
+          'https://www.google.com/maps/search/?api=1&query=' +
+          encodeURIComponent(p.name + ' ' + p.area + ' ' + (p.city || loc?.city || ''))
+        return (
+          '<article class="restaurant-card"><div class="restaurant-mark">' +
+          icon('utensils') +
+          '</div><div>' +
+          '<div class="restaurant-title"><strong>' +
+          name +
+          '</strong>' +
+          (p.rating ? '<span class="restaurant-rating">★ ' + esc(p.rating) + '</span>' : '') +
+          '</div>' +
+          '<p class="restaurant-meta">' +
+          esc(
+            [p.area, p.cuisine, p.distance != null ? p.distance + ' km away' : '']
+              .filter(Boolean)
+              .join(' · '),
+          ) +
+          '</p>' +
+          (p.dishes?.length
+            ? '<div class="restaurant-dishes">' +
+              p.dishes
+                .map(
+                  (d) =>
+                    '<div><span>' +
+                    esc(d.name) +
+                    (d.popular ? ' <small>Popular</small>' : '') +
+                    '</span><b>₹' +
+                    esc(d.price) +
+                    '</b></div>',
+                )
+                .join('') +
+              '</div>'
+            : '') +
+          '<div class="restaurant-links">' +
+          (link
+            ? '<a href="' +
+              esc(link) +
+              '" target="_blank" rel="noopener noreferrer">View ' +
+              esc(p.source || 'listing') +
+              ' ↗</a>'
+            : '') +
+          '<a href="' +
+          esc(map) +
+          '" target="_blank" rel="noopener noreferrer">Directions ↗</a>' +
+          (places.length > 1
+            ? '<button class="plain" data-send="Show restaurant ' +
+              (index + 1) +
+              '">Explore menu</button>'
+            : '') +
+          '</div>' +
+          '<p class="restaurant-note">' +
+          esc(
+            p.asOf
+              ? 'Public listing checked ' + p.asOf + '. Verify current price and availability.'
+              : p.source === 'OpenStreetMap'
+                ? 'Map listing · cuisine may be incomplete'
+                : 'External menu · verify availability',
+          ) +
+          (p.strict ? ' · Diet and allergen details unverified.' : '') +
+          '</p></div></article>'
+        )
+      })
+      .join('') +
+    '<div class="restaurant-links"><a href="https://www.swiggy.com/search?query=' +
+    q +
+    '" target="_blank" rel="noopener noreferrer">Search Swiggy ↗</a>' +
+    '<a href="https://www.zomato.com/search?q=' +
+    q +
+    '" target="_blank" rel="noopener noreferrer">Search Zomato ↗</a>' +
+    '<a href="https://www.google.com/maps/search/?api=1&query=' +
+    q +
+    '" target="_blank" rel="noopener noreferrer">See map ↗</a></div>'
+  return panel
+}
 function restoreConversation() {
   const history = state.history || []
   for (const item of history) {
@@ -245,6 +368,8 @@ function restoreConversation() {
     response.innerHTML =
       '<img src="/genie.png" alt="Genie"><div class="output"><div class="bubble"></div></div>'
     response.querySelector('.bubble').textContent = item.text
+    if (item.type === 'discovery' && (item.places || item.location))
+      response.querySelector('.output').append(discoveryPanel(item))
   }
   turn = state.turn ?? null
   if (turn && history.length) {
@@ -327,8 +452,8 @@ async function watch(order) {
   }
 }
 async function send(message, spoken = false) {
-  if (!spoken) talk.stop()
   if (!message.trim() || busy || !state) return
+  if (talk.active && !spoken) talk.pause()
   $('aside').classList.remove('open')
   modal.close()
   document.querySelectorAll('.actions').forEach((e) => e.remove())
@@ -343,83 +468,103 @@ async function send(message, spoken = false) {
     bubble = answer.querySelector('.bubble')
   let n = 0,
     text = '',
-    complete = false
+    complete = false,
+    discovery = false
   try {
-    await http('chat', { message, turn, spoken }, 'POST', (event, data) => {
-      if (event === 'tool') {
-        trace.hidden = false
-        trace.querySelector('summary').textContent = ++n + ' tool call' + (n === 1 ? '' : 's')
-        const item = document.createElement('div')
-        item.textContent =
-          (data.ok ? '✓ ' : '× ') + data.name.replaceAll('_', ' ') + ' · ' + data.summary
-        trace.append(item)
-      } else if (event === 'delta') bubble.textContent = text += data
-      else if (event === 'done') {
-        turn = data.turn ?? null
-        complete = true
-        state = data.state
-        bubble.textContent = data.text
-        const actions = document.createElement('div')
-        actions.className = 'actions'
-        if (['preview', 'second', 'offer'].includes(data.type))
-          actions.innerHTML = decisionButtons(data.type)
-        if (data.options)
-          actions.innerHTML = data.options
-            .map(
-              (d, i) =>
-                '<button class="outline" data-send="Option ' +
-                (i + 1) +
-                '">' +
-                esc(d.name) +
-                ' · ₹' +
-                d.price +
-                ' · ' +
-                d.eta_minutes +
-                ' min</button>',
-            )
-            .join('')
-        if (data.type === 'discovery') {
-          if (data.place) {
-            const source = document.createElement('a')
-            source.href = data.place.url
-            source.target = '_blank'
-            source.rel = 'noopener noreferrer'
-            source.className = 'outline menuLink'
-            source.textContent = 'See menu on magicpin ↗'
-            actions.append(source)
+    const intent = await intentHint(message).catch(() => undefined)
+    let location
+    if (nearbyRequest(message) && (restaurantRequest(message) || intent === 'discovery')) {
+      bubble.textContent = 'Finding your location…'
+      location = await deviceLocation().catch(() => undefined)
+      if (location) exploring = location
+    }
+    await http(
+      'chat',
+      { message, turn, spoken: spoken || talk.active, intent: intent || undefined, location },
+      'POST',
+      (event, data) => {
+        if (event === 'tool') {
+          trace.hidden = false
+          trace.querySelector('summary').textContent = ++n + ' tool call' + (n === 1 ? '' : 's')
+          const item = document.createElement('div')
+          item.textContent =
+            (data.ok ? '✓ ' : '× ') + data.name.replaceAll('_', ' ') + ' · ' + data.summary
+          trace.append(item)
+        } else if (event === 'delta') bubble.textContent = text += data
+        else if (event === 'done') {
+          turn = data.turn ?? null
+          complete = true
+          state = data.state
+          bubble.textContent = data.text
+          const actions = document.createElement('div')
+          actions.className = 'actions'
+          if (['preview', 'second', 'offer'].includes(data.type))
+            actions.innerHTML = decisionButtons(data.type)
+          if (data.options)
+            actions.innerHTML = data.options
+              .map(
+                (d, i) =>
+                  '<button class="outline" data-send="Option ' +
+                  (i + 1) +
+                  '">' +
+                  esc(d.name) +
+                  ' · ₹' +
+                  d.price +
+                  ' · ' +
+                  d.eta_minutes +
+                  ' min</button>',
+              )
+              .join('')
+          if (data.type === 'discovery') {
+            discovery = true
+            if (data.location) exploring = data.location
+            bubble.after(discoveryPanel(data))
+            const local = document.createElement('button')
+            local.className = 'outline'
+            local.dataset.send = 'Show Twiggy options'
+            local.textContent = 'Show Twiggy options'
+            actions.append(local)
+          } else if (data.type === 'preview' || data.type === 'offer' || data.type === 'placed') {
+            exploring = null
           }
-          const local = document.createElement('button')
-          local.className = 'outline'
-          local.dataset.send = 'Show Twiggy options'
-          local.textContent = 'Show Twiggy options'
-          actions.append(local)
+          if (data.order) {
+            actions.innerHTML = orderHTML(data.order)
+            if (['PLACED', 'ACCEPTED'].includes(data.order.status))
+              actions.innerHTML +=
+                '<button data-send="Cancel order" class="outline">Cancel order</button>'
+            watch(data.order)
+          }
+          answer.querySelector('.output').append(actions)
+          render()
+          icons()
+          if (talk.active) talk.reply(data)
+          if (
+            spoken &&
+            (['preview', 'offer', 'second'].includes(data.type) ||
+              /\b(?:show|view|review|open|see) (?:my |the )?(?:cart|basket)\b/i.test(message)) &&
+            matchMedia('(max-width:760px)').matches
+          )
+            $('aside').classList.add('open')
         }
-        if (data.order) {
-          actions.innerHTML = orderHTML(data.order)
-          if (['PLACED', 'ACCEPTED'].includes(data.order.status))
-            actions.innerHTML += '<button data-send="Cancel order" class="outline">Cancel order</button>'
-          watch(data.order)
-        }
-        bubble.after(actions)
-        render()
-        if (talk.active) talk.reply(data)
-      }
-      scroll()
-    })
+        scroll()
+      },
+    )
     if (!complete) throw Error('Connection lost. Review your cart and orders before retrying.')
   } catch (e) {
-    if (talk.active) talk.stop(e.message)
+    if (talk.active) talk.recover(e.message)
     bubble.textContent = e.message
   } finally {
     lock(false)
-    scroll()
+    if (discovery)
+      answer.querySelector('.explore-panel')?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    else scroll()
   }
 }
 function preferences() {
   const p = state.profile
   dialog(
     'Preferences',
-    '<form><label>City<select name="city">' +
+    '<form><button type="button" id="useLocation" class="outline">Use my current location</button><label>City<select name="city">' +
       cities.map((c) => '<option ' + (c === p.city ? 'selected' : '') + '>' + c + '</option>').join('') +
       '</select></label><label>Delivery address<input name="address" placeholder="House, street and area" maxlength="180" value="' +
       esc(p.address) +
@@ -451,6 +596,32 @@ function preferences() {
       esc(p.lng) +
       '"></label></details><button class="primary">Save preferences</button></form>',
   )
+  $('#useLocation').onclick = async () => {
+    const button = $('#useLocation')
+    button.disabled = true
+    button.textContent = 'Locating…'
+    try {
+      const loc = await deviceLocation()
+      if (!loc) throw Error('Location unavailable. Enter your city manually.')
+      exploring = loc
+      render()
+      const city = loc.city === 'Bangalore' ? 'Bengaluru' : loc.city === 'New Delhi' ? 'Delhi' : loc.city
+      if (!cities.includes(city))
+        throw Error(
+          'You can explore ' + loc.city + ', but Twiggy delivery is limited to its six cities.',
+        )
+      const form = body.querySelector('form')
+      form.elements.city.value = city
+      form.elements.lat.value = loc.lat
+      form.elements.lng.value = loc.lng
+      button.textContent = 'Location found · Save preferences'
+    } catch (e) {
+      notify(e.message)
+      button.textContent = 'Use my current location'
+    } finally {
+      button.disabled = false
+    }
+  }
   body.querySelector('form').onsubmit = async (e) => {
     e.preventDefault()
     const fd = new FormData(e.target),
@@ -566,7 +737,6 @@ $('#orders').onclick = async () => {
   }
 }
 $('#mobileCart').onclick = () => {
-  talk.stop()
   $('aside').classList.add('open')
 }
 $('#closeCart').onclick = () => $('aside').classList.remove('open')
@@ -654,8 +824,10 @@ async function init() {
       token = localStorage.twiggy = (await http('eval/token', {})).token
       state = await http('me')
     }
+    exploring = state.searchLocation
     render()
     restoreConversation()
+    setTimeout(warmIntent, 5000)
     if (state.orders.length) watch(state.orders[0])
     if (location.hash.startsWith('#join=')) await join(location.hash.slice(6))
   } catch (e) {

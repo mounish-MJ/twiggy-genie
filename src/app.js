@@ -3,6 +3,7 @@ import express from 'express'
 import { z } from 'zod'
 import { profile, tools, cart, status } from './commerce.js'
 import { random, create, login, authenticate, save, check, Fault } from './store.js'
+import { locationLabel } from './locations.js'
 import { respond } from './genie.js'
 import { remote } from './mcp.js'
 
@@ -13,7 +14,7 @@ app.use(
     res.set('X-Content-Type-Options', 'nosniff')
     res.set(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "default-src 'self'; connect-src 'self' https://api.bigdatacloud.net; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
     )
     if (req.path.startsWith('/api/') || req.path === '/mcp')
       res.set('Cache-Control', 'private, no-store')
@@ -68,6 +69,9 @@ app.get('/api/me', (req, res) => {
     history: u.history || [],
     turn: valid ? u.chat.turn : null,
     previous: u.archives?.length || 0,
+    searchLocation: u.chat.webLocation
+      ? { city: u.chat.webLocation.city, area: u.chat.webLocation.area }
+      : undefined,
   })
 })
 app.get('/api/conversations', (req, res) => res.json(req.account.user.archives || []))
@@ -116,7 +120,25 @@ function stream(res) {
   return (event, payload) => res.write('event: ' + event + '\ndata: ' + JSON.stringify(payload) + '\n\n')
 }
 app.post('/api/chat', async (req, res) => {
-  const { message } = z.object({ message: z.string().trim().min(1).max(600) }).parse(req.body)
+  const { message, location, intent } = z
+    .object({
+      message: z.string().trim().min(1).max(600),
+      location: z
+        .object({
+          city: z.string().max(60),
+          area: z.string().max(60),
+          lat: z.number().min(-90).max(90).optional(),
+          lng: z.number().min(-180).max(180).optional(),
+        })
+        .optional(),
+      intent: z.enum(['discovery', 'suggest', 'tracking', 'cart', 'help', 'other']).optional(),
+    })
+    .parse(req.body)
+  const context = {
+    intent,
+    location:
+      location && locationLabel(location.city) && locationLabel(location.area) ? location : undefined,
+  }
   const u = req.account.user
   const send = stream(res)
   // Bind a browser's approval to the turn displayed in that tab.
@@ -124,11 +146,22 @@ app.post('/api/chat', async (req, res) => {
     delete u.chat.pending
     delete u.chat.extra
   }
-  const result = await respond(u, message, (t) => send('tool', t))
+  const result = await respond(u, message, (t) => send('tool', t), context)
   if (u.chat.pending || u.chat.extra) result.turn = u.chat.turn = random()
   else delete u.chat.turn
   const { text, type } = result
-  u.history = [...(u.history || []), { message, text, type, time: Date.now() }].slice(-30)
+  u.history = [
+    ...(u.history || []),
+    {
+      message,
+      text,
+      type,
+      time: Date.now(),
+      ...(result.type === 'discovery'
+        ? { places: result.places ?? (result.place ? [result.place] : []), location: result.location }
+        : {}),
+    },
+  ].slice(-30)
   await save(req.account)
   for (const part of result.text.match(/\S+\s*/g) || []) {
     send('delta', part)

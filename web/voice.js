@@ -14,26 +14,19 @@ export function conversation({
 }) {
   const Native = window.SpeechRecognition || window.webkitSpeechRecognition
   const synth = window.speechSynthesis
-  const language = document.querySelector('#speechLanguage')
-  const offline = document.querySelector('#deviceOnly')
   const meter = document.querySelector('#micLevel')
   const stage = document.querySelector('.voice-stage')
   const action = document.querySelector('#voiceAction')
   const end = document.querySelector('#endVoice')
-  const back = document.querySelector('#voiceBack')
   const error = document.querySelector('#voiceError')
   const hint = document.querySelector('#voiceHint')
-  const transcript = document.querySelector('#voiceTranscript')
-  const replyText = document.querySelector('#voiceReplyText')
-  const approval = document.querySelector('#voiceApproval')
-  const approve = document.querySelector('#voiceApprove')
-  const decline = document.querySelector('#voiceDecline')
   let mode = 'en',
     cancelSpeech,
     loginGuide = false,
     speakingText = '',
     interrupted = false,
-    lastLine
+    lastLine,
+    introText
   const tamilVoice = () => mode !== 'en' && synth?.getVoices?.().find((v) => /^ta(-|_|$)/i.test(v.lang))
 
   let stream, context, capture, onFrame, session, worker
@@ -43,19 +36,12 @@ export function conversation({
     quiet = 0,
     useDevice = false,
     modelReady = false
-  let approvalMessage,
-    playbackUnavailable = false
-
-  language.textContent = 'Auto · English / தமிழ்'
-  offline.checked = localStorage.getItem('twiggyLocal') === 'true'
+  let playbackUnavailable = false
 
   function setState(state, title, detail = '') {
     bar.dataset.state = state
     if (label.textContent !== title) label.textContent = title
     if (hint.textContent !== detail) hint.textContent = detail
-    const locked = ['connecting', 'thinking', 'loading', 'speaking'].includes(state)
-    offline.disabled = locked
-    approve.disabled = decline.disabled = ['connecting', 'thinking', 'loading'].includes(state)
   }
   function level(value) {
     meter.value = value
@@ -65,14 +51,6 @@ export function conversation({
     action.hidden = !handler
     action.textContent = text || ''
     action.onclick = handler || null
-  }
-  function clearApproval() {
-    approvalMessage = null
-    approval.hidden = true
-  }
-  function showTranscript(text) {
-    transcript.hidden = !text
-    transcript.textContent = text ? 'You · ' + text : ''
   }
   function abortRecognition() {
     const previous = session
@@ -112,24 +90,30 @@ export function conversation({
   }
   function stop(reason = '') {
     if (active) release()
-    if (reason && bar.open) {
-      clearApproval()
+    if (reason && !bar.hidden) {
       error.textContent = reason
       error.hidden = false
-      setState('error', 'Let’s try again', 'Check your input device or switch recognition mode.')
+      setState('error', 'Let’s try again', 'Check microphone access and your connection.')
       setAction('Try again', () => start(loginGuide))
       return
     }
-    if (bar.open) bar.close()
+    bar.hidden = true
   }
 
   function retry() {
-    if (++quiet >= 2)
-      return stop('I couldn’t hear speech. Check your microphone and try speaking closer to it.')
-    speak('I missed that. Could you say it again?', false, 'repeat')
+    // Keep listening after quiet time or an empty transcription.
+    if (++quiet % 3 === 1) return speak('I missed that. Could you say it again?', false, 'repeat')
+    listen(next())
   }
   function deliver(text) {
-    if (!active || !canStart()) return
+    if (!active) return
+    if (!canStart()) {
+      const id = epoch
+      timer = setTimeout(() => {
+        if (id === epoch) deliver(text)
+      }, 120)
+      return
+    }
     text = text.trim()
     const clean = (phrase) =>
       phrase
@@ -153,11 +137,9 @@ export function conversation({
       )
     ) {
       quiet = 0
-      showTranscript(text)
       return speak(lastLine.text, false, lastLine.clip)
     }
     mode = replyLanguage(text)
-    language.textContent = mode === 'en' ? 'English' : mode === 'ta' ? 'தமிழ்' : 'Tanglish'
     if (
       loginGuide ||
       /\b(sign (?:me )?in|log (?:me )?in|login|sign up|register|create (?:an? )?account)\b|உள்நுழை|பதிவு செய்/i.test(
@@ -170,27 +152,16 @@ export function conversation({
         )
       if (loginGuide && /guest|skip|later|விருந்தினர்|பிறகு/i.test(text)) {
         loginGuide = false
-        replyText.textContent = 'Hi! How can I help you today?'
-        return speak(replyText.textContent, false, 'hello')
+        return speak('Hi! How can I help you today?', false, 'hello')
       }
       stop()
       return openAccount(signup, mode)
     }
     quiet = 0
     next()
-    clearApproval()
-    showTranscript(text)
-    replyText.textContent = ''
     setState('thinking', 'Checking for you…', 'Genie is working on your request.')
     send(text, true)
   }
-  approve.onclick = () => {
-    if (approvalMessage && canStart()) deliver('Yes')
-  }
-  decline.onclick = () => {
-    if (approvalMessage && canStart()) deliver('No')
-  }
-
   function speak(text, finish = false, clip) {
     if (!active) return
     const id = next()
@@ -224,7 +195,6 @@ export function conversation({
         if (id !== epoch) return
         playbackUnavailable = failed
         onFrame = null
-        if (finish) return stop()
         timer = setTimeout(() => listen(id), 55)
       },
       context,
@@ -245,25 +215,33 @@ export function conversation({
       worker?.terminate()
       worker = null
       modelReady = false
-      if (bar.dataset.state === 'loading')
-        stop('The speech model could not start. Try browser recognition or reload and retry.')
+      if (bar.dataset.state === 'loading') {
+        useDevice = !Native
+        retry()
+      }
     }
     worker.onmessage = ({ data }) => {
       if (!active || (data.id !== 'warm' && data.id !== epoch)) return
       if (data.ready) modelReady = true
       if (data.id === 'warm') {
         if (bar.dataset.state === 'listening' && data.progress != null)
-          hint.textContent = 'Preparing on-device recognition · ' + Math.min(100, data.progress) + '%'
+          hint.textContent = 'Getting ready to listen…'
         return
       }
-      if (data.error) return stop(data.error)
+      if (data.error) {
+        worker?.terminate()
+        worker = null
+        modelReady = false
+        useDevice = !Native
+        return retry()
+      }
       if (data.progress != null)
         setState(
           'loading',
           'Preparing speech · ' + Math.min(100, data.progress) + '%',
-          'First-use download. Your audio is ready.',
+          'Getting speech ready.',
         )
-      if (data.ready) setState('loading', 'Understanding your words…', 'Transcribing on this device.')
+      if (data.ready) setState('loading', 'Understanding your words…', 'Understanding your request.')
       if (typeof data.text === 'string') deliver(data.text)
     }
     return worker
@@ -297,14 +275,12 @@ export function conversation({
     setState(
       'loading',
       modelReady ? 'Understanding your words…' : 'Preparing speech…',
-      modelReady
-        ? 'Transcribing on this device.'
-        : 'The first download may take a minute (about 100 MB).',
+      modelReady ? 'Understanding your request.' : 'Getting speech ready.',
     )
     try {
       ensureWorker().postMessage({ id, audio, language: 'auto' }, [audio.buffer])
     } catch {
-      return stop('On-device recognition is unavailable. Try browser recognition.')
+      return stop('Speech recognition is unavailable. Tap Try again.')
     }
     stall = setTimeout(() => {
       if (id === epoch)
@@ -314,7 +290,7 @@ export function conversation({
 
   function listen(previous, interruption = null, intro = false) {
     if (!active || previous !== epoch) return
-    if (document.hidden) return stop()
+    if (document.hidden) return
     if (!canStart()) {
       timer = setTimeout(() => listen(previous, interruption, intro), 50)
       return
@@ -322,7 +298,7 @@ export function conversation({
     if (context.state !== 'running') {
       const id = next()
       const audio = context
-      setState('connecting', 'Microphone ready', 'Tap Start listening to activate audio on this device.')
+      setState('connecting', 'Microphone ready', 'Tap Start listening to activate your microphone.')
       const activate = () => {
         audio
           .resume()
@@ -343,7 +319,7 @@ export function conversation({
       return
     }
     if (intro) {
-      const greetingText = replyText.textContent
+      const greetingText = introText
       warmModel()
       return speak(
         greetingText,
@@ -365,7 +341,7 @@ export function conversation({
       noise = 0.0015
     let finished = false,
       heard = ''
-    const local = useDevice || modelReady || !!interruption
+    const local = useDevice || !!interruption || (modelReady && mode !== 'en')
     const valid = () => id === epoch && active
 
     function listeningTitle() {
@@ -375,7 +351,7 @@ export function conversation({
         playbackUnavailable
           ? 'The spoken reply could not play. Read it below, then speak again.'
           : useDevice && !modelReady
-            ? 'Speak now. On-device recognition will prepare in the background.'
+            ? 'Speak now.'
             : 'Pause briefly when you’re finished.',
       )
     }
@@ -396,6 +372,7 @@ export function conversation({
       level(0)
       clearTimeout(timer)
       clearTimeout(recognitionWatch)
+      if (!started && !heard) return listen(id)
       if (useDevice || !session) return voiced >= 0.16 ? transcribe(frames) : retry()
       setState('loading', 'Understanding your words…', 'Waiting for the final transcript.')
       try {
@@ -430,7 +407,7 @@ export function conversation({
         setState('listening', 'Hearing you…', 'Pause when you’re finished.')
       }
       if (!started && frames.length > 1.2 / dt) frames.shift()
-      if (started && silence >= 0.85) finish()
+      if (started && silence >= 0.95) finish()
     }
     timer = setTimeout(finish, 22000)
     if (!local) {
@@ -455,10 +432,12 @@ export function conversation({
           .map((r) => r[0].transcript)
           .join(' ')
           .trim()
-        if (heard) showTranscript(heard)
         if (results.length && results.every((r) => r.isFinal) && heard) {
           // Recheck uncertain native transcripts in both supported languages.
-          if (voiced >= 0.16 && (modelReady || results[0][0].confidence < 0.78))
+          if (
+            voiced >= 0.16 &&
+            (results[0][0].confidence < 0.78 || (modelReady && replyLanguage(heard) !== 'en'))
+          )
             return transcribe(frames)
           deliver(heard)
         }
@@ -508,21 +487,18 @@ export function conversation({
   async function start(guide = false) {
     loginGuide = guide
     if (!canStart()) return notify('Wait for Genie to finish, then tap Talk.')
-    if (input.value.trim()) return notify('Send or clear your draft before starting voice chat.')
     if (active) release()
-    if (!bar.open) {
-      showTranscript('')
-      replyText.textContent = loginGuide
+    if (bar.hidden || bar.dataset.state === 'error') {
+      introText = loginGuide
         ? 'Hi, I’m Genie. Do you have an account, or would you like to create one?'
         : greeting()
-      clearApproval()
-      bar.showModal()
+      bar.hidden = false
     }
     error.hidden = true
     active = true
     quiet = 0
     playbackUnavailable = false
-    useDevice = offline.checked || !Native
+    useDevice = !Native || localStorage.getItem('twiggyLocal') === 'true'
     button.ariaPressed = 'true'
     button.classList.add('active')
     const id = next()
@@ -557,7 +533,6 @@ export function conversation({
       }
       capture = node
       mode = 'en'
-      language.textContent = 'Auto · English / தமிழ்'
       listen(id, null, true)
     } catch (e) {
       if (id !== epoch) return
@@ -571,48 +546,38 @@ export function conversation({
     }
   }
 
-  function changeMode() {
-    localStorage.twiggyLocal = String(offline.checked)
-    if (!active) return
-    quiet = 0
-    useDevice = offline.checked || !Native
-    showTranscript('')
-    listen(next())
-  }
-  offline.onchange = changeMode
   button.onclick = () => (active ? stop() : start())
-  end.onclick = back.onclick = () => stop()
-  bar.addEventListener('cancel', (e) => {
-    e.preventDefault()
-    stop()
+  end.onclick = () => stop()
+  document.addEventListener('keydown', (e) => {
+    if (active && e.key === 'Escape') stop()
   })
-  bar.addEventListener('close', () => {
-    if (active && !bar.open) release()
-  })
-  input.addEventListener('input', () => stop())
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stop()
+    if (!active) return
+    if (document.hidden) {
+      next()
+      setState('connecting', 'Paused')
+    } else listen(epoch)
   })
   window.addEventListener('pagehide', () => stop())
   return {
     stop,
+    recover: (message) => {
+      if (active) {
+        notify(message)
+        speak('Something went wrong. Could you try again?', false)
+      }
+    },
+    pause: () => {
+      if (active) {
+        next()
+        setState('thinking', 'Working…')
+      }
+    },
     guide: () => start(true),
     reply(result) {
-      replyText.textContent = result.text
-      if (['preview', 'second', 'offer'].includes(result.type)) {
-        approvalMessage = result.type
-        approve.textContent =
-          result.type === 'offer'
-            ? 'Add dip · ₹' + result.extra.price
-            : result.type === 'second'
-              ? 'Confirm again'
-              : 'Yes, place order'
-        decline.textContent = result.type === 'offer' ? 'Skip dip' : 'Not now'
-        approval.hidden = false
-      } else clearApproval()
       speak(
         spokenReply(result, tamilVoice() ? mode : 'en'),
-        ['placed', 'cancelled'].includes(result.type),
+        false,
         tamilVoice() ? undefined : audioClip(result),
       )
     },

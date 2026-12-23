@@ -47,7 +47,7 @@ try {
   await page.waitForSelector('#settings b', { state: 'attached' })
   await page.click('#mic')
   await page.waitForFunction(() => window.turns === 2)
-  const reply = await page.innerText('#voiceReplyText')
+  const reply = await page.locator('#messages .answer .bubble').last().innerText()
   console.log(reply)
   assert.match(reply, /Mysore Masala Dosa/i)
   assert.match(reply, /Place this order/)

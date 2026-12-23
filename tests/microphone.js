@@ -80,10 +80,12 @@ try {
     console.log('Interrupted greeting at', time)
     assert.ok(time > 0)
   }
-  console.log('Language:', await p.innerText('#speechLanguage'))
-  assert.match(await p.innerText('#speechLanguage'), lang === 'en' ? /English/ : /தமிழ்|Tanglish/)
-  assert.match(await p.innerText('#voiceReplyText'), new RegExp(expected, 'i'))
-  assert.equal(await p.isVisible('#voiceApproval'), true)
+  assert.equal(await p.locator('#speechLanguage,#deviceOnly').count(), 0)
+  assert.match(
+    await p.locator('#messages .answer .bubble').last().innerText(),
+    new RegExp(expected, 'i'),
+  )
+  assert.equal(await p.isVisible('#voiceBar'), true)
   await p.click('#endVoice')
   const answer = await p.innerText('#messages .answer')
   console.log(answer)

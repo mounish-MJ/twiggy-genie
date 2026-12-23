@@ -2,8 +2,14 @@
 // Keep unknown words. Affirmations must be a complete, explicit reply.
 const terms = [
   [/என் அருகில்|பக்கத்தில்|அருகில்|என் ஏரியாவில்|\b(?:en area la|en area|pakkathula)\b/g, 'near me'],
-  [/கொரமங்கலா|கோரமங்கலா/g, 'koramangala'],
-  [/அடையார்/g, 'adyar'],
+  [/கொரமங்கலா(?:வில்)?|கோரமங்கலா(?:வில்)?/g, 'koramangala'],
+  [/அடையார(?:ில்|்)?/g, 'adyar'],
+  [/சென்னையில்|சென்னை|மெட்ராஸ்/g, 'chennai'],
+  [/பெங்களூரில்|பெங்களூர்|பெங்களூரு/g, 'bengaluru'],
+  [/மதுரையில்|மதுரை/g, 'madurai'],
+  [/கோயம்புத்தூரில்|கோயம்புத்தூர்|கோவை/g, 'coimbatore'],
+  [/ஹைதராபாத்|ஹைதராபாத்தில்/g, 'hyderabad'],
+  [/உணவகங்கள்|உணவகத்தை|உணவகம்|ஹோட்டல்கள்|ரெஸ்டாரண்ட்கள்/g, 'restaurant'],
   [/இந்திராநகர்|இந்திரா நகர்/g, 'indiranagar'],
   [/குறைவான காரம்|காரம் வேண்டாம்|காரம் வேணாம்|\b(?:kaaram|karam) (?:venam|vendam)\b/g, 'mild'],
   [/வணக்கம்|\bvanakkam\b/g, 'hello'],

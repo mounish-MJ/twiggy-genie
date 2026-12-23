@@ -39,13 +39,27 @@ export function spokenReply(result, mode) {
           .slice(0, 2)
           .map((d) => d.name + ' is ₹' + d.price)
           .join('. ') +
-        '. Want to compare Twiggy options?'
+        '. I’ve opened the restaurant results. You can say which one you want to explore.'
       )
     }
     return text
   }
   const mixed = mode === 'mixed'
   const c = result.cart
+  if (result.type === 'discovery' && result.place) {
+    const p = result.place
+    const dishes = p.dishes
+      ?.slice(0, 2)
+      .map((d) => d.name + ' ' + d.price + ' ரூபாய்')
+      .join(', ')
+    return (
+      p.name +
+      ' உணவகத்தைக் கண்டுபிடித்தேன். ' +
+      (dishes ? dishes + '. ' : '') +
+      (p.strict ? 'உங்கள் உணவுக் கட்டுப்பாடுகளை இங்கு உறுதி செய்ய முடியவில்லை. ' : '') +
+      'உணவக விவரங்களைத் திரையில் காட்டுகிறேன். எதைப் பார்க்க வேண்டும்?'
+    )
+  }
   if (result.type === 'offer') {
     const cost = result.extra.price
     return (

@@ -1,6 +1,7 @@
 import { normalizeSpeech } from './tanglish.js'
 import { restaurants, catalogue as menu, normalize } from './commerce.js'
-import { discover, pitch } from './discovery.js'
+import { explore, resolveExploreLocation } from './explore.js'
+import { restaurantRequest, searchLocation, nearbyRequest } from './locations.js'
 import { Fault } from './store.js'
 import { withTools } from './mcp.js'
 
@@ -118,25 +119,39 @@ const summary = (c) =>
   ' · ' +
   c.eta_minutes +
   ' min'
-const restaurantRequest = (s) =>
-  /\b(restaurants?|dhabas?|cafes?|places? to eat|where (?:should|can) (?:i|we) eat|nearby places?|best places? to eat|where to eat|near me)\b/.test(
-    s,
+function webAdvice(p, places = [p], location) {
+  const what = p.rating
+    ? ' It has a ' +
+      p.rating +
+      ' rating on ' +
+      (p.source?.startsWith('http') ? 'magicpin' : p.source || 'the listing') +
+      '.'
+    : ''
+  const dishes = p.dishes?.length
+    ? ' The listed menu includes ' +
+      p.dishes
+        .slice(0, 2)
+        .map((d) => d.name + ' for ₹' + d.price)
+        .join(' and ') +
+      '.'
+    : ''
+  return reply(
+    'discovery',
+    'I found ' +
+      places.length +
+      ' ' +
+      (places.length === 1 ? 'restaurant' : 'restaurants') +
+      '. ' +
+      p.name +
+      ' is one option.' +
+      what +
+      dishes +
+      (p.strict ? ' I can’t verify your diet or allergies there.' : '') +
+      ' I’ve opened the results for you.',
+    { place: p, places, location },
   )
-function locality(s) {
-  const match = s.match(
-    /(?:\b(?:in|around|near|at|from) )([a-z][a-z0-9 -]{1,38}?)(?:[,.]| for | serving | with | under | please|$)/i,
-  )
-  const place = (match?.[1] || '').trim()
-  return /^(?:here|me|my area|my locality|my neighbourhood|this area|the area|my location|my neighborhood|my place|my city|town)$/.test(
-    place,
-  )
-    ? ''
-    : place
 }
-function webAdvice(place) {
-  return reply('discovery', pitch(place), { place })
-}
-async function turn(u, s, call, trace) {
+async function turn(u, s, call, trace, context = {}) {
   const ctx = u.chat
   const pending = ctx.pending
   delete ctx.pending
@@ -303,21 +318,70 @@ async function turn(u, s, call, trace) {
     )
   )
     s = 'suggest a meal'
+  // The learned intent head can route uncertain read-only requests. All
+  // mutations and confirmations still require the original explicit wording.
+  if (
+    !pending &&
+    !extra &&
+    !ctx.followup &&
+    !ctx.options?.length &&
+    !Object.keys(parse(s)).length &&
+    !/\b(?:yes|confirm|no|order|buy|add|remove|swap|change|cancel|allerg|budget|under|without)\b/.test(s)
+  ) {
+    if (context.intent === 'suggest') s = 'suggest a meal'
+    if (context.intent === 'tracking') s = 'track order'
+    if (context.intent === 'cart') s = 'view cart'
+    if (context.intent === 'help')
+      return ask(
+        'I’m Genie, your food assistant. I can find restaurants, suggest dishes, and track your delivery. How can I help?',
+      )
+  }
   const previous = ctx.followup
   delete ctx.followup
-  const wantsAdvice = restaurantRequest(s) && !parse(s).restaurant_id && !/\btwiggy\b/.test(s)
+  const requestedLocation = searchLocation(s, u.profile.city, context.location, previous === 'area')
+  const moved =
+    previous === 'online' &&
+    requestedLocation &&
+    (!requestedLocation.inferCity || /\b(?:in|near|around)\b/.test(s)) &&
+    !/\b(?:order|add|remove|swap|cancel)\b/.test(s)
+  const wantsAdvice =
+    (moved ||
+      restaurantRequest(s) ||
+      (context.intent === 'discovery' &&
+        !pending &&
+        !extra &&
+        !ctx.options?.length &&
+        !/\b(?:yes|no|confirm|add|buy|remove|swap|cancel)\b/.test(s))) &&
+    !parse(s).restaurant_id &&
+    !/\btwiggy\b/.test(s)
+  const changingLocation = !!requestedLocation && (wantsAdvice || previous === 'area')
   const wantsLocal =
     previous === 'online' &&
     /^(yes|yes please|sure|ok|okay|show me|twiggy|try twiggy|show twiggy options)$/.test(s)
+  if (previous === 'online' && !changingLocation && ctx.places?.length) {
+    const selected = s.match(
+      /^(?:show|open|tell me about|look at) (?:the )?(?:restaurant )?(first|second|third|fourth|fifth|[1-5])(?: one)?$/,
+    )
+    const index = selected
+      ? ({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5 }[selected[1]] || Number(selected[1])) - 1
+      : -1
+    const found = ctx.places[index] || ctx.places.find((p) => s.includes(p.name.toLowerCase()))
+    if (found) {
+      ctx.place = found
+      ctx.followup = 'online'
+      return webAdvice(found, [found], ctx.webLocation)
+    }
+  }
   if (
     previous === 'online' &&
     ctx.place &&
+    !changingLocation &&
     !wantsLocal &&
     /what (?:is|can|should|do|food)|menu|best dish|famous|popular|what.s good/.test(s)
   ) {
     ctx.followup = 'online'
     const p = ctx.place
-    if (!p.dishes.length) return webAdvice(p)
+    if (!p.dishes.length) return webAdvice(p, ctx.places, ctx.webLocation)
     const options = p.dishes.map((d) => d.name + ' for ₹' + d.price)
     return reply(
       'discovery',
@@ -327,7 +391,7 @@ async function turn(u, s, call, trace) {
         '. ' +
         (p.dishes[0].popular ? 'The first is on their popular menu. ' : '') +
         'Would you like to compare Twiggy options?',
-      { place: p },
+      { place: p, places: ctx.places || [p], location: ctx.webLocation },
     )
   }
   if (
@@ -347,14 +411,14 @@ async function turn(u, s, call, trace) {
   }
   if (!wantsLocal && previous === 'online' && ctx.place && s.includes(ctx.place.name.toLowerCase())) {
     ctx.followup = 'online'
-    return webAdvice(ctx.place)
+    return webAdvice(ctx.place, ctx.places, ctx.webLocation)
   }
   if (
     !wantsLocal &&
     !/^(no|stop|cancel|never mind|no thanks|nahi|clear cart)$/.test(s) &&
     (wantsAdvice || (previous === 'area' && !/\b(order|twiggy|cart|track|cancel)\b/.test(s)))
   ) {
-    const filters = wantsAdvice ? parse(s) : ctx.webFilters || {}
+    const filters = wantsAdvice && (!moved || restaurantRequest(s)) ? parse(s) : ctx.webFilters || {}
     if (filters.exclude_allergens)
       ctx.exclude = [...new Set([...(ctx.exclude || []), ...filters.exclude_allergens])]
     if (filters.diet && ctx.diet !== 'jain') ctx.diet = filters.diet
@@ -362,52 +426,40 @@ async function turn(u, s, call, trace) {
     filters.exclude_allergens = ctx.exclude || []
     filters.diet = ctx.diet
     filters.max_price = ctx.limit
-    const area =
-      locality(s) ||
-      (previous === 'area' && !wantsAdvice
-        ? s.replace(/^(?:it.s |i.m in |my area is )/, '').replace(/ please$/, '')
-        : '')
-    if (
-      !area ||
-      !/^([a-z][a-z0-9 -]{1,38})$/.test(area) ||
-      /\d{5}|house|flat|apartment|building|phone|email|address/.test(area) ||
-      [
-        u.profile.city.toLowerCase(),
-        'bangalore',
-        'new delhi',
-        'here',
-        'nearby',
-        'yes',
-        'my area',
-      ].includes(area)
-    ) {
+    ctx.webFilters = filters
+    const searched = requestedLocation || (nearbyRequest(s) ? null : ctx.webLocation)
+    const location = searched ? await resolveExploreLocation(searched) : null
+    if (!location) {
       ctx.webFilters = filters
       ctx.followup = 'area'
-      return ask(
-        'Which neighbourhood in ' +
-          u.profile.city +
-          ' should I check online? Just the area name is enough.',
-      )
+      return ask('Which city or neighbourhood should I check? You can also use your current location.')
     }
     delete ctx.options
     delete ctx.place
-    const place = await discover(area, u.profile, filters).catch(() => null)
+    ctx.webLocation = location
+    const places = await explore(location, u.profile, filters).catch(() => [])
     trace({
       name: 'check_local_menus',
       args: {},
-      ok: !!place,
-      summary: place ? 'magicpin · ' + place.rating + ' / 5' : 'No verified results',
+      ok: places.length > 0,
+      summary: places.length
+        ? places.length +
+          ' restaurant results for ' +
+          [location.area, location.city].filter(Boolean).join(', ')
+        : 'No verified results',
     })
     ctx.followup = 'online'
-    if (!place)
+    ctx.places = places
+    if (!places.length)
       return reply(
         'discovery',
-        'I couldn’t verify a local menu online just now. Would you like my best-rated Twiggy picks in ' +
-          u.profile.city +
-          ' instead?',
+        'I couldn’t retrieve restaurant listings there just now. I’ve opened search links for ' +
+          [location.area, location.city].filter(Boolean).join(', ') +
+          '.',
+        { places, location },
       )
-    ctx.place = place
-    return webAdvice(place)
+    ctx.place = places[0]
+    return webAdvice(ctx.place, places, location)
   }
   if (
     previous === 'preference' &&
@@ -728,7 +780,7 @@ async function turn(u, s, call, trace) {
   Object.assign(ctx, { limit, exclude: f.exclude_allergens, diet: f.diet, eta: f.max_eta_minutes })
   return afterAdd(added)
 }
-export async function respond(user, message, trace) {
+export async function respond(user, message, trace, context = {}) {
   const backup = structuredClone(user)
   let s = normalizeSpeech(message)
     .trim()
@@ -740,6 +792,12 @@ export async function respond(user, message, trace) {
   s = s
     .replace(/^(?:(?:hey|hello|hi|okay|ok)[ ,]+)?(?:genie|jeannie|geni)[ ,]+/, '')
     .replace(/^yes, please$/, 'yes please')
+  s = s
+    .replace(/\b(?:show me some|find me some) eateries\b/, 'show restaurants')
+    .replace(
+      /\b(?:restaurants near my location|restaurants around my location)\b/,
+      'restaurants near me',
+    )
   const comfort = /\b(?:stressed|exhausted|tired|sad|rough day|bad day|feeling low|upset)\b/.test(s)
   const rush = /\b(?:starving|in a hurry|rushed|in a rush)\b/.test(s)
   const celebrate = /\b(?:celebrating|birthday|celebrate)\b/.test(s)
@@ -750,7 +808,7 @@ export async function respond(user, message, trace) {
   )
     s = 'suggest ' + (rush ? 'fastest' : celebrate ? 'sweet' : 'mild') + ' meal ' + s
   try {
-    const result = await withTools(user, trace, (call) => turn(user, s, call, trace))
+    const result = await withTools(user, trace, (call) => turn(user, s, call, trace, context))
     if (result.type === 'suggestions' || result.type === 'preview')
       result.text =
         (rush
