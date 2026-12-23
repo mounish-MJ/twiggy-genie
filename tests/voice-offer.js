@@ -55,7 +55,7 @@ try {
   await p.waitForFunction(() => window.spoken.length === 5, null, { timeout: 19000 })
   const lines = await p.evaluate(() => window.spoken)
   assert.match(lines[1], /35 ரூபாய்/)
-  assert.match(lines[2], /dairy.*35 rupees/)
+  assert.equal(lines[2], '/voice/details.wav')
   assert.match(lines[3], /284 ரூபாய்/)
   assert.equal(lines[4], '/voice/pause.wav')
   await p.click('#endVoice')

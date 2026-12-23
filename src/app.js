@@ -132,7 +132,8 @@ app.post('/api/chat', async (req, res) => {
   await save(req.account)
   for (const part of result.text.match(/\S+\s*/g) || []) {
     send('delta', part)
-    if (process.env.FAST_CHAT !== '1') await new Promise((resolve) => setTimeout(resolve, 20))
+    if (req.body.spoken !== true && process.env.FAST_CHAT !== '1')
+      await new Promise((resolve) => setTimeout(resolve, 20))
   }
   send('done', { ...result, state: state(u) })
   res.end()

@@ -10,3 +10,6 @@ public/app.js
 public/*.woff2
 public/models/
 public/speech/
+
+# Intermediate PCM clips for the offline speech build
+public/voice/menu/*.wav

@@ -32,7 +32,8 @@ export function conversation({
     cancelSpeech,
     loginGuide = false,
     speakingText = '',
-    interrupted = false
+    interrupted = false,
+    lastLine
   const tamilVoice = () => mode !== 'en' && synth?.getVoices?.().find((v) => /^ta(-|_|$)/i.test(v.lang))
 
   let stream, context, capture, onFrame, session, worker
@@ -145,6 +146,16 @@ export function conversation({
       return retry()
     if (/^(?:stop|end voice chat|stop listening|goodbye|bye|நிறுத்து|நிறுத்துங்க|போதும்)[.!?]*$/i.test(text))
       return stop()
+    if (
+      lastLine &&
+      /^(?:(?:can|could) you )?(?:please )?(?:repeat(?: that)?|say that again|one more time|thirumba sollunga|மறுபடியும் சொல்லுங்க)$/.test(
+        phrase,
+      )
+    ) {
+      quiet = 0
+      showTranscript(text)
+      return speak(lastLine.text, false, lastLine.clip)
+    }
     mode = replyLanguage(text)
     language.textContent = mode === 'en' ? 'English' : mode === 'ta' ? 'தமிழ்' : 'Tanglish'
     if (
@@ -184,6 +195,7 @@ export function conversation({
     if (!active) return
     const id = next()
     speakingText = text
+    if (clip !== 'repeat') lastLine = { text, clip }
     playbackUnavailable = false
     setState('speaking', 'Genie is speaking', 'Speak any time to interrupt.')
     // Keep a short pre-roll on the same echo-cancelled stream so the opening
@@ -205,13 +217,18 @@ export function conversation({
         listen(id, frames)
       }
     }
-    cancelSpeech = speakLine(text, clip, (failed) => {
-      if (id !== epoch) return
-      playbackUnavailable = failed
-      onFrame = null
-      if (finish) return stop()
-      timer = setTimeout(() => listen(id), 120)
-    })
+    cancelSpeech = speakLine(
+      text,
+      clip,
+      (failed) => {
+        if (id !== epoch) return
+        playbackUnavailable = failed
+        onFrame = null
+        if (finish) return stop()
+        timer = setTimeout(() => listen(id), 55)
+      },
+      context,
+    )
   }
 
   function energy(samples) {
@@ -413,7 +430,7 @@ export function conversation({
         setState('listening', 'Hearing you…', 'Pause when you’re finished.')
       }
       if (!started && frames.length > 1.2 / dt) frames.shift()
-      if (started && silence >= 1.05) finish()
+      if (started && silence >= 0.85) finish()
     }
     timer = setTimeout(finish, 22000)
     if (!local) {

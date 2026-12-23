@@ -345,7 +345,7 @@ async function send(message, spoken = false) {
     text = '',
     complete = false
   try {
-    await http('chat', { message, turn }, 'POST', (event, data) => {
+    await http('chat', { message, turn, spoken }, 'POST', (event, data) => {
       if (event === 'tool') {
         trace.hidden = false
         trace.querySelector('summary').textContent = ++n + ' tool call' + (n === 1 ? '' : 's')

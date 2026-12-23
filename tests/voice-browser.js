@@ -14,8 +14,27 @@ try {
   p.on('pageerror', (e) => console.log(e.message))
   p.on('console', (m) => console.log(m.text().slice(0, 200)))
   await p.addInitScript(() => {
-    window.answers = ['I want to order food', 'you choose', 'something spicy', 'the first one', 'yes']
+    window.answers = [
+      'I want to order food',
+      'you choose',
+      'something spicy',
+      'say that again',
+      'the first one',
+      'yes',
+    ]
     window.lines = []
+    // Keep the real request, AAC decoder and phrase assembly. Advance only
+    // the clock of the final buffer so the conversational test stays fast.
+    const create = AudioContext.prototype.createBufferSource
+    AudioContext.prototype.createBufferSource = function () {
+      const node = create.call(this)
+      node.start = () => {
+        window.lines.push({ duration: node.buffer.duration })
+        setTimeout(() => node.onended?.(), 25)
+      }
+      node.stop = () => {}
+      return node
+    }
     window.Worker = class {
       postMessage() {}
       terminate() {}
@@ -68,11 +87,12 @@ try {
   await p.waitForSelector('#voiceBar', { state: 'hidden' })
   const lines = await p.evaluate(() => window.lines)
   console.log(lines)
-  assert.equal(lines.length, 6)
+  assert.equal(lines.length, 7)
   assert.equal(lines[0], '/voice/hello.wav')
-  assert.match(lines[3], /rupees/)
-  assert.match(lines[4], /Place this order/)
-  assert.match(lines[5], /Order placed/)
+  assert.ok(lines[3].duration > 4)
+  assert.deepEqual(lines[4], lines[3])
+  assert.ok(lines[5].duration > 3)
+  assert.equal(lines[6], '/voice/placed.wav')
   // The greeting starts a conversation. A missed playback end event
   // must not stop follow-ups, and closing the dialog releases capture.
   await p.evaluate(() => {

@@ -31,7 +31,9 @@ The [voice screen](docs/voice.png) shows listening and speaking states, live mic
 
 Try “எனக்கு ஒரு மசாலா தோசை வேண்டும்” or “Enakku oru masala dosa order pannunga”. With a ₹1,500 budget, say “rendu pannunga” to change the quantity. Check the preview, then say “ஆமாம்” to approve or “வேண்டாம்” to decline. Genie detects the language on each turn. The local model chooses between Tamil and English, and the planner also recognizes common Romanized Tamil phrases. Common prompts and previews use a Tamil system voice when available. Other replies and devices without that voice use English. Mixed-language transcription can miss words, especially dish names.
 
-[Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) generated the English greeting and eight short prompts offline with the af_heart voice. Prices, menus and other dynamic replies use device voices, so timbre can change between turns. Genie reacts to words like “tired”, “in a hurry” and “birthday”. It does not infer feelings from audio.
+[Hear the English greeting and a cart preview](docs/genie-sample.wav). [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) generates English speech offline using the af_kore voice. The browser combines recordings for the menu, exact rupee amounts and delivery times returned by commerce. Common prompts, suggestions, one or two portions, the dip pairing and order updates use this voice. More complex carts, high-value warnings, live outside menus, Tamil replies and playback fallbacks use available device voices. Say “repeat that” to hear a reply again without repeating the action.
+
+Genie reacts to words like “tired”, “in a hurry” and “birthday”. It does not infer feelings from audio.
 
 Browser speech services may process audio remotely. Select **On-device speech** in the voice screen to use local Whisper recognition. In the default mode the browser recognizer can handle the first turn while Whisper loads. After loading, or when interrupted or the recognizer fails, Genie uses Whisper. The first use downloads about 100 MB of model and runtime files in the background. Completed pieces are cached when browser storage is available. On-device mode sends the transcript to Genie and keeps the audio in the browser. If the meter stays flat, check input selection and site permissions, close other calls and retry in a secure browser tab.
 
@@ -106,6 +108,7 @@ npm run build
 node tests/browser.js                    # installed Chrome required
 node tests/welcome-browser.js            # login guide, manual entry, history
 node tests/voice-browser.js              # simulated speech in a mobile viewport
+node tests/voice-playback.js             # real playback with simulated input
 node tests/voice-offer.js                # language changes and separate add-on consent
 node tests/group-browser.js              # two isolated sessions
 BASE_URL=https://twiggy-genie-mj.vercel.app npm run eval

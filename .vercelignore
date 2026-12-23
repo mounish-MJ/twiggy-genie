@@ -7,3 +7,6 @@ docs/
 *.md
 public/models/
 public/speech/
+
+public/voice/menu/*.wav
+scripts/

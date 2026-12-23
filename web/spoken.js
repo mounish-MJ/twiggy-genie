@@ -1,7 +1,49 @@
 // Use a Tamil system voice for Tamil and Tanglish. When none is installed,
 // the English summary still contains every item, price and approval question.
 export function spokenReply(result, mode) {
-  if (mode === 'en') return result.text
+  if (mode === 'en') {
+    const { cart, options, type, text } = result
+    if (type === 'suggestions' && options?.length) {
+      const [a, b] = options
+      const intro = text.startsWith('Sounds like') ? 'Sounds like a tough day. ' : ''
+      return (
+        intro +
+        'How about ' +
+        a.name +
+        ' for ₹' +
+        a.price +
+        '? ' +
+        (b ? 'Or ' + b.name + ' for ₹' + b.price + '? Which sounds better?' : 'Shall I add it?')
+      )
+    }
+    if (type === 'preview') {
+      const lines = cart.items.map((d) => d.quantity + ' × ' + d.name).join(', ')
+      return (
+        lines +
+        '. That comes to ₹' +
+        cart.total +
+        ', in about ' +
+        cart.eta_minutes +
+        ' minutes. ' +
+        (cart.total > 2000 ? 'That’s over ₹2,000, so I’ll need you to confirm twice. ' : '') +
+        'Should I place your order?'
+      )
+    }
+    if (type === 'discovery' && !result.place?.strict && result.place?.dishes?.length) {
+      const place = result.place
+      return (
+        'I found ' +
+        place.name +
+        '. ' +
+        place.dishes
+          .slice(0, 2)
+          .map((d) => d.name + ' is ₹' + d.price)
+          .join('. ') +
+        '. Want to compare Twiggy options?'
+      )
+    }
+    return text
+  }
   const mixed = mode === 'mixed'
   const c = result.cart
   if (result.type === 'offer') {

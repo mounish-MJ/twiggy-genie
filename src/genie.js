@@ -190,6 +190,15 @@ async function turn(u, s, call, trace) {
       { cart, extra: dip },
     )
   }
+  // A question about a pending checkout is never approval. Refresh the
+  // preview from commerce, even if the customer asked for just the total.
+  if (
+    pending &&
+    /^(?:how much(?: is (?:it|that)| does it cost)?|what.s (?:my |the )?total|how long(?: will it take)?|when will it arrive)$/.test(
+      s,
+    )
+  )
+    return review()
   if (extra) {
     const accept =
       /^(?:yes(?:,? (?:please|add (?:it|the dip)))?|yeah|sure|add (?:it|one|the dip)|haan|ok(?:ay)?|go ahead)$/.test(
@@ -276,6 +285,24 @@ async function turn(u, s, call, trace) {
       .filter(Boolean)
       .join(' ')
   }
+  if (/^(?:can you hear me|are you there|are you listening|hello can you hear me)$/.test(s))
+    return ask('Yes, I can hear you. What would you like to eat?')
+  if (
+    /^(?:who are you|what can you do|what can you help me with|what is your name|help|help me)$/.test(s)
+  )
+    return ask(
+      'I’m Genie, your food assistant. I can suggest a dish, build your cart, or track your order. What would you like to do?',
+    )
+  if (/^(?:hi |hey |hello )?how(?: are you|.s it going)(?: doing| today)?$/.test(s))
+    return ask('I’m doing well, thanks! Have you got anything in mind for lunch or dinner?')
+  if (/^(?:thanks|thank you)(?: so much| genie)?$/.test(s))
+    return ask('Anytime! Is there anything else you need?')
+  if (
+    /^(?:what (?:do|would) you (?:suggest|recommend)|what.s good|what should i eat|any suggestions)$/.test(
+      s,
+    )
+  )
+    s = 'suggest a meal'
   const previous = ctx.followup
   delete ctx.followup
   const wantsAdvice = restaurantRequest(s) && !parse(s).restaurant_id && !/\btwiggy\b/.test(s)
@@ -710,6 +737,9 @@ export async function respond(user, message, trace) {
     .trim()
     .replace(/[.?!,]+$/, '')
     .replace(/\s+/g, ' ')
+  s = s
+    .replace(/^(?:(?:hey|hello|hi|okay|ok)[ ,]+)?(?:genie|jeannie|geni)[ ,]+/, '')
+    .replace(/^yes, please$/, 'yes please')
   const comfort = /\b(?:stressed|exhausted|tired|sad|rough day|bad day|feeling low|upset)\b/.test(s)
   const rush = /\b(?:starving|in a hurry|rushed|in a rush)\b/.test(s)
   const celebrate = /\b(?:celebrating|birthday|celebrate)\b/.test(s)
