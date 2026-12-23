@@ -16,7 +16,7 @@ test('all menu variants point to real recordings for one and two portions', () =
       covered.add(clip)
     }
   }
-  const dishes = Array.from(catalogue.values())
+  const dishes = Array.from(catalogue.values()).filter((d) => !d.external_demo)
   for (const [index, dish] of dishes.entries()) {
     check(
       audioClip({ type: 'suggestions', text: '', options: [dish, dishes[(index + 1) % dishes.length]] }),

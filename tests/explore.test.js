@@ -46,3 +46,41 @@ test('learned routing cannot approve or add food', async () => {
   })
   assert.match(help.text, /food assistant/)
 })
+
+test('spoken restaurant alias opens its own menu and books only a simulated order after approval', async () => {
+  const u = user()
+  const loc = { city: 'Bengaluru', area: 'Koramangala' }
+  const turn = (text) => respond(u, text, () => {}, { location: loc })
+  await turn('Best restaurants near me')
+  const menu = await turn('What are the dishes which are available in Sri Krishna Cafe?')
+  assert.equal(menu.place.name, 'Sree Krishna Kafe')
+  assert.equal(menu.location.area, 'Koramangala')
+  assert.ok(menu.place.dishes.length >= 12)
+  assert.equal(u.cart.length, 0)
+  const query = await turn('How much is masala dosa?')
+  assert.match(query.text, /145/)
+  assert.equal(u.cart.length, 0)
+  const negative = await turn('Do not order masala dosa')
+  assert.equal(negative.type, 'paused')
+  assert.equal(u.cart.length, 0)
+  const chosen = await turn('Order two masala dosa')
+  assert.equal(chosen.type, 'preview', chosen.text)
+  assert.equal(chosen.cart.restaurant, 'Sree Krishna Kafe')
+  assert.equal(chosen.cart.total, 290)
+  assert.equal(chosen.cart.external_demo, true)
+  assert.match(chosen.text, /simulated booking/)
+  assert.equal(u.orders.length, 0)
+  const placed = await turn('yes')
+  assert.equal(placed.order.external_demo, true)
+  assert.match(placed.text, /No payment or restaurant dispatch/)
+  assert.equal(u.orders.length, 1)
+})
+test('external public menu cannot bypass allergy and locality constraints', async () => {
+  for (const prefs of [{ allergens: ['peanut'] }, { diet: 'jain' }, { city: 'Chennai' }]) {
+    const u = { profile: profile.parse(prefs), cart: [], orders: [], chat: {} }
+    const r = await respond(u, 'Order masala dosa from Sri Krishna Cafe', () => {})
+    assert.equal(u.cart.length, 0)
+    assert.equal(u.orders.length, 0)
+    assert.notEqual(r.type, 'preview')
+  }
+})

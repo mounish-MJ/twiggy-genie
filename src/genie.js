@@ -1,6 +1,6 @@
 import { normalizeSpeech } from './tanglish.js'
 import { restaurants, catalogue as menu, normalize } from './commerce.js'
-import { explore, resolveExploreLocation } from './explore.js'
+import { explore, resolveExploreLocation, findNamedPlace, refreshNamedPlace } from './explore.js'
 import { restaurantRequest, searchLocation, nearbyRequest } from './locations.js'
 import { Fault } from './store.js'
 import { withTools } from './mcp.js'
@@ -24,7 +24,8 @@ const words = {
   do: 2,
   teen: 3,
 }
-const yes = /^(yes( please)?|confirm( order)?|place (it|order|the order)|go ahead|haan|ha|han|kar do)$/
+const yes =
+  /^(yes( please| go ahead| book it| place it)?|yeah|yep|yup|confirm( order)?|place (it|order|the order)|book (it|the order)|go ahead|haan|ha|han|kar do)$/
 const reply = (type, text, extra = {}) => ({ type, text, ...extra })
 const ask = (text) => reply('clarify', text)
 const refuse = (text) => reply('refuse', text)
@@ -147,7 +148,7 @@ function webAdvice(p, places = [p], location) {
       what +
       dishes +
       (p.strict ? ' I can’t verify your diet or allergies there.' : '') +
-      ' I’ve opened the results for you.',
+      ' I’ve opened the results. Which restaurant would you like to explore?',
     { place: p, places, location },
   )
 }
@@ -163,7 +164,10 @@ async function turn(u, s, call, trace, context = {}) {
     ctx.pending = confirmation_id
     return reply(
       'preview',
-      summary(cart) +
+      (cart.external_demo
+        ? 'This is a simulated booking using a public menu. No food will be dispatched. '
+        : '') +
+        summary(cart) +
         '. ' +
         (requires_second_confirmation ? 'This is above ₹2,000 and needs two approvals. ' : '') +
         'Place this order?',
@@ -300,6 +304,24 @@ async function turn(u, s, call, trace, context = {}) {
       .filter(Boolean)
       .join(' ')
   }
+  const deliveryCity = s.match(
+    /^(?:please )?(?:change|set|switch|update) (?:my |the )?(?:delivery )?(?:city|location) (?:to|as) (bengaluru|bangalore|chennai|hyderabad|delhi|new delhi|mumbai|pune)$/,
+  )
+  if (deliveryCity) {
+    const city =
+      { bangalore: 'Bengaluru', 'new delhi': 'Delhi' }[deliveryCity[1]] ||
+      deliveryCity[1][0].toUpperCase() + deliveryCity[1].slice(1)
+    const current = await call('view_cart')
+    if (current.items.length)
+      return ask('Your cart has items. Clear it before changing your delivery city.')
+    u.profile = { ...u.profile, city, address: '' }
+    delete u.profile.lat
+    delete u.profile.lng
+    delete u.preview
+    delete u.share
+    delete ctx.pending
+    return ask('Your delivery city is now ' + city + '. Tell me which restaurant or dish you’d like.')
+  }
   if (/^(?:can you hear me|are you there|are you listening|hello can you hear me)$/.test(s))
     return ask('Yes, I can hear you. What would you like to eat?')
   if (
@@ -338,6 +360,206 @@ async function turn(u, s, call, trace, context = {}) {
   }
   const previous = ctx.followup
   delete ctx.followup
+  // Keep a restaurant entity separate from geography. A named or spoken
+  // ordinal selection opens its own menu, even after a prior failed search.
+  const requestedFilters = parse(s)
+  const namedPlace = findNamedPlace(
+    s,
+    u.profile,
+    [ctx.place, ...(ctx.places || [])].filter(Boolean),
+    requestedFilters,
+  )
+  const ordinal = s.match(
+    /^(?:(?:show|open|tell me about|look at|choose|select|order|add|give me|i.ll take) (?:the )?)?(?:restaurant |option |dish )?(first|second|third|fourth|fifth|[1-5])(?: one)?(?: please)?$/,
+  )
+  const index = ordinal
+    ? ({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5 }[ordinal[1]] || Number(ordinal[1])) - 1
+    : -1
+  const explicitRestaurant = !!namedPlace || (/\brestaurant\b/.test(s) && index >= 0)
+  const restaurantChoice =
+    namedPlace ||
+    ((!ctx.menuSelected || explicitRestaurant) && previous === 'online' && index >= 0
+      ? ctx.places?.[index]
+      : null)
+  const chosenPlace = restaurantChoice || (previous === 'online' && ctx.menuSelected ? ctx.place : null)
+  const isReadOnly =
+    /\b(?:what|which|show|menu|available|price|cost|how much|recommend|suggest|best|tell me|open|list|see|explore)\b/.test(
+      s,
+    ) && !/\b(?:order|add|buy|book|take|give me|want|get me)\b/.test(s)
+  const negativeSelection =
+    /\b(?:do not|don.t|never|don’t|no (?:more|thanks|please)|without ordering)\b/.test(s) ||
+    /^(?:no|not)\b/.test(s)
+  const moreMenu =
+    /^(?:more|more options|more dishes|what else|anything else|next|read more|show more)$/.test(s)
+  const changesCart =
+    /\b(?:order|add|buy|book|take|give me|want|get me)\b/.test(s) &&
+    !/\b(?:do not|don.t|never|without ordering|what can|can i see)\b/.test(s)
+  const selectionOnly = index >= 0 && !explicitRestaurant
+  const oldPlace = chosenPlace && !restaurantChoice
+  const newLocation = searchLocation(s, u.profile.city, context.location)
+  const canUseSelection =
+    chosenPlace &&
+    (!oldPlace ||
+      (!nearbyRequest(s) &&
+        (!restaurantRequest(s) || !newLocation || newLocation.area === chosenPlace.area?.toLowerCase())))
+  if (
+    canUseSelection &&
+    (!pending || changesCart) &&
+    !extra &&
+    !/^(?:yes|yes please|no|no thanks|cancel|stop|clear cart|show twiggy options|twiggy|view cart|review cart|track order|cancel my order)$/.test(
+      s,
+    )
+  ) {
+    const filters = {
+      ...ctx.webFilters,
+      ...requestedFilters,
+      diet: requestedFilters.diet || ctx.diet,
+      exclude_allergens: [
+        ...new Set([...(ctx.exclude || []), ...(requestedFilters.exclude_allergens || [])]),
+      ],
+    }
+    delete filters.query
+    const p = refreshNamedPlace(chosenPlace, u.profile, filters)
+    const location = {
+      city: p.city || ctx.webLocation?.city || u.profile.city,
+      area: p.area || ctx.webLocation?.area || '',
+    }
+    const isKnownDish = p.dishes
+      ?.filter((d) => {
+        const phrase = (x) =>
+          x
+            .toLowerCase()
+            .replace(/idly/g, 'idli')
+            .replace(/[^a-z0-9 ]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+        return (
+          (' ' + phrase(s) + ' ').includes(' ' + phrase(d.name) + ' ') ||
+          (requestedFilters.query &&
+            phrase(d.name).startsWith(phrase(requestedFilters.query)) &&
+            !restaurantChoice)
+        )
+      })
+      .sort((a, b) => b.name.length - a.name.length)
+    const item = selectionOnly
+      ? p.dishes?.[(ctx.menuOffset || 0) + index]
+      : isKnownDish?.[0] ||
+        (/^(?:order|add|book|take|give me) (?:it|that|that one)$/.test(s)
+          ? p.dishes?.find((d) => d.dish_id === ctx.recommendedExternal)
+          : undefined)
+    const orderIntent =
+      !negativeSelection &&
+      (changesCart || (!restaurantChoice && !isReadOnly && (selectionOnly || !!item)))
+    if (negativeSelection && (restaurantChoice || item)) {
+      ctx.followup = 'online'
+      ctx.place = p
+      ctx.menuSelected = true
+      return reply('paused', 'Okay, I have not added that dish.')
+    }
+
+    // Do not capture unrelated follow-ups to a previously viewed menu.
+    if (restaurantChoice || isReadOnly || orderIntent || moreMenu) {
+      ctx.place = p
+      ctx.webLocation = location
+      ctx.menuSelected = true
+      if (restaurantChoice) ctx.menuOffset = 0
+      ctx.followup = 'online'
+      ctx.places = ctx.places?.length ? ctx.places : [p]
+      if (orderIntent && item) {
+        if (!item.dish_id || !p.restaurant_id)
+          return refuse(
+            'I can show this external menu, but live provider checkout requires an authorized integration. Would you like a different restaurant with a demo booking available?',
+          )
+        if (p.city !== u.profile.city)
+          return ask(
+            'This restaurant is in ' +
+              p.city +
+              '. Your delivery profile is in ' +
+              u.profile.city +
+              '. Say change my delivery city to ' +
+              p.city +
+              ' if that is where you want delivery.',
+          )
+        if (
+          filters.exclude_allergens?.length ||
+          u.profile.allergens.length ||
+          filters.diet === 'jain' ||
+          u.profile.diet === 'jain'
+        )
+          return refuse(
+            'The published menu does not verify your allergen or Jain requirements. I cannot safely book from this restaurant.',
+          )
+        if (
+          filters.max_eta_minutes !== undefined ||
+          filters.min_spice !== undefined ||
+          filters.max_spice !== undefined ||
+          ctx.eta !== undefined
+        )
+          return refuse(
+            'The public menu does not verify delivery time or spice level. Would you like a dish with these details from Twiggy?',
+          )
+        const quantity = count(s) || 1
+        const limit = Math.min(u.profile.budget, ctx.limit ?? Infinity, filters.max_price ?? Infinity)
+        const current = await call('view_cart')
+        if (current.items.length && current.items[0].restaurant_id !== p.restaurant_id)
+          return ask('Your cart is from another restaurant. Please clear it first, or keep those items.')
+        if (current.total + quantity * item.price > limit)
+          return refuse('That would exceed your ₹' + limit + ' budget. Would you like fewer portions?')
+        // The same MCP guardrails validate the published demo item and cart.
+        const { dishes } = await call('get_menu', {
+          restaurant_id: p.restaurant_id,
+          diet: filters.diet,
+          exclude_allergens: filters.exclude_allergens,
+          max_price: Math.floor((limit - current.total) / quantity),
+        })
+        if (!dishes.some((d) => d.id === item.dish_id))
+          return refuse(
+            'That dish does not fit your current preferences or budget. Shall I show the menu again?',
+          )
+        await call('add_to_cart', { dish_id: item.dish_id, quantity, restaurant_id: p.restaurant_id })
+        ctx.limit = limit
+        return review()
+      }
+      if (orderIntent && !item && !restaurantChoice && requestedFilters.query)
+        return ask(
+          'I couldn’t find that dish on ' +
+            p.name +
+            '’s published menu. Which of the listed dishes would you like?',
+        )
+      const options = p.dishes || []
+      let spokenItems = options.slice(0, 3)
+      let detail = ''
+      if (isReadOnly && item) {
+        spokenItems = [item]
+        ctx.recommendedExternal = item.dish_id
+        detail = 'The listed ' + item.name + ' costs ₹' + item.price + '. '
+      } else if (/\b(?:recommend|suggest|best|popular|famous)\b/.test(s) && options.length) {
+        const pick = options.find((d) => d.popular) || options[0]
+        ctx.recommendedExternal = pick.dish_id
+        spokenItems = [pick]
+        detail = 'I’d suggest ' + pick.name + ' for ₹' + pick.price + '. '
+      } else if (moreMenu && options.length) {
+        ctx.menuOffset = (ctx.menuOffset || 0) + 3
+        if (ctx.menuOffset >= options.length) ctx.menuOffset = 0
+        spokenItems = options.slice(ctx.menuOffset, ctx.menuOffset + 3)
+      } else ctx.menuOffset = 0
+      const short = spokenItems.map((d) => d.name + ' for ₹' + d.price).join(', ')
+      const text = options.length
+        ? (detail ||
+            p.name +
+              ' lists ' +
+              short +
+              (options.length > spokenItems.length ? ' and more dishes on the screen. ' : '. ')) +
+          (options.some((d) => d.dish_id)
+            ? 'Which dish would you like to add for a simulated booking?'
+            : 'Which dish would you like to know more about?')
+        : p.name +
+          ' is listed in ' +
+          location.area +
+          '. I couldn’t verify matching dishes and prices for your preferences. Would you like me to check another restaurant?'
+      return reply('discovery', text, { place: p, places: [p], location, selected: true, spokenItems })
+    }
+  }
   const requestedLocation = searchLocation(s, u.profile.city, context.location, previous === 'area')
   const moved =
     previous === 'online' &&
@@ -356,8 +578,7 @@ async function turn(u, s, call, trace, context = {}) {
     !/\btwiggy\b/.test(s)
   const changingLocation = !!requestedLocation && (wantsAdvice || previous === 'area')
   const wantsLocal =
-    previous === 'online' &&
-    /^(yes|yes please|sure|ok|okay|show me|twiggy|try twiggy|show twiggy options)$/.test(s)
+    previous === 'online' && !pending && /^(twiggy|try twiggy|show twiggy options)$/.test(s)
   if (previous === 'online' && !changingLocation && ctx.places?.length) {
     const selected = s.match(
       /^(?:show|open|tell me about|look at) (?:the )?(?:restaurant )?(first|second|third|fourth|fifth|[1-5])(?: one)?$/,
@@ -405,6 +626,7 @@ async function turn(u, s, call, trace, context = {}) {
     )
   }
   if (wantsLocal) {
+    delete ctx.menuSelected
     const cuisine = ctx.place?.cuisine || ''
     const match = cuisines.find((c) => cuisine.toLowerCase().includes(c))
     s = 'show me ' + (match || 'lunch') + ' options'
@@ -436,6 +658,9 @@ async function turn(u, s, call, trace, context = {}) {
     }
     delete ctx.options
     delete ctx.place
+    delete ctx.menuSelected
+    delete ctx.menuOffset
+    delete ctx.recommendedExternal
     ctx.webLocation = location
     const places = await explore(location, u.profile, filters).catch(() => [])
     trace({
@@ -453,9 +678,9 @@ async function turn(u, s, call, trace, context = {}) {
     if (!places.length)
       return reply(
         'discovery',
-        'I couldn’t retrieve restaurant listings there just now. I’ve opened search links for ' +
+        'I couldn’t retrieve restaurant listings there just now for ' +
           [location.area, location.city].filter(Boolean).join(', ') +
-          '.',
+          '. Shall I look in a nearby neighbourhood or suggest a dish from Twiggy?',
         { places, location },
       )
     ctx.place = places[0]
@@ -521,11 +746,19 @@ async function turn(u, s, call, trace, context = {}) {
     u.chat = {}
     return reply(
       'placed',
-      'Order placed at ' + result.order.restaurant + '! I’ll keep you updated here.',
+      (result.order.external_demo ? 'Simulated order booked at ' : 'Order placed at ') +
+        result.order.restaurant +
+        (result.order.external_demo
+          ? '. No payment or restaurant dispatch. I’ll keep you updated here.'
+          : '! I’ll keep you updated here.'),
       { order: result.order },
     )
   }
-  if (/^(no|no thanks|nahi|stop|never mind|nevermind|cancel)$/.test(s)) {
+  if (
+    /^(no|no thanks|no thanks you|no thank you|not now|no not now|nahi|stop|never mind|nevermind|cancel)$/.test(
+      s,
+    )
+  ) {
     delete u.preview
     delete ctx.options
     return reply('paused', 'No order placed. You can edit your cart or clear it.')
@@ -539,7 +772,9 @@ async function turn(u, s, call, trace, context = {}) {
     const result = await call('track_order')
     return reply(
       'tracking',
-      'Your latest order is ' + result.order.status.toLowerCase().replaceAll('_', ' ') + '.',
+      (result.order.external_demo ? 'Your simulated booking is ' : 'Your latest order is ') +
+        result.order.status.toLowerCase().replaceAll('_', ' ') +
+        '.',
       result,
     )
   }

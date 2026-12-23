@@ -1,3 +1,4 @@
+import { synthesize } from './neural-voice.js'
 // Decode the complete sentence before starting. A missing/unsupported
 // recording must never produce a partial price or a partial approval prompt.
 async function sentence(context, keys, signal) {
@@ -32,13 +33,10 @@ async function sentence(context, keys, signal) {
 }
 
 export function speakLine(text, clip, done, context) {
-  const synth = window.speechSynthesis
   const controller = new AbortController()
   let source,
     player,
-    line,
     timer,
-    watchdog,
     stopped = false
   function cancel() {
     if (stopped) return
@@ -46,63 +44,71 @@ export function speakLine(text, clip, done, context) {
     controller.abort()
     if (source) {
       source.onended = null
-      source.stop()
+      try {
+        source.stop()
+      } catch {}
       source.disconnect()
     }
     clearTimeout(timer)
-    clearInterval(watchdog)
     if (player) player.pause()
-    if (line) synth.cancel()
   }
   function finish(failed = false) {
     if (stopped) return
     cancel()
     done(failed)
   }
+  let generating = false,
+    failedPlayback = false
   function dynamic() {
-    if (stopped || line || source) return
+    if (stopped || source || generating) return
+    generating = true
+    clearTimeout(timer)
+    if (player) {
+      player.onended = null
+      player.pause()
+    }
+    // Use the very same Kokoro speaker as the recorded greeting.
+    // If synthesis is unavailable, show an honest, matching-voice retry
+    // prompt. Never switch to a system speaker or invent a spoken total.
+    if (!context || context.state !== 'running') return unavailable()
+    timer = setTimeout(unavailable, 35000)
+    synthesize(text, controller.signal)
+      .then(({ audio, rate }) => {
+        if (stopped || controller.signal.aborted || source) return
+        clearTimeout(timer)
+        const buffer = context.createBuffer(1, audio.length, rate)
+        buffer.copyToChannel(audio, 0)
+        source = context.createBufferSource()
+        source.buffer = buffer
+        source.connect(context.destination)
+        source.onended = () => finish()
+        source.start()
+        timer = setTimeout(() => finish(true), buffer.duration * 1000 + 1800)
+      })
+      .catch(() => {
+        if (!stopped) unavailable()
+      })
+  }
+  function unavailable() {
+    if (stopped || failedPlayback) return
+    failedPlayback = true
     controller.abort()
     clearTimeout(timer)
-    if (player) player.pause()
-    if (!synth || !window.SpeechSynthesisUtterance) return finish(true)
-    const tamil = /[\u0B80-\u0BFF]/.test(text)
-    line = new SpeechSynthesisUtterance(
-      text
-        .replace(/\b1 × /g, 'One portion of ')
-        .replace(/₹([\d,]+)/g, tamil ? '$1 ரூபாய்' : '$1 rupees')
-        .replace(/ × /g, ' portions of ')
-        .replace(/ · /g, ', ')
-        .replace(/\bmin\b/g, 'minutes'),
-    )
-    line.lang = tamil ? 'ta-IN' : 'en-IN'
-    const rank = (v) =>
-      (/natural|neural|enhanced|premium/i.test(v.name) ? 8 : 0) +
-      (v.lang === line.lang ? 4 : 0) +
-      (/Google|Samantha|Aman|Vani/i.test(v.name) ? 2 : 0)
-    const voices = synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith(tamil ? 'ta' : 'en'))
-    if (voices.length) line.voice = voices.sort((a, b) => rank(b) - rank(a))[0]
-    line.rate = 1.01
-    line.onend = () => finish()
-    line.onerror = () => finish(true)
-    const start = Date.now()
-    let playing = false
-    watchdog = setInterval(() => {
-      if (synth.speaking) playing = true
-      else if (playing || Date.now() - start > 3000) finish(!playing)
-    }, 250)
-    timer = setTimeout(() => finish(true), Math.max(6500, text.length * 110 + 2000))
-    try {
-      synth.resume?.()
-      synth.speak(line)
-    } catch {
-      finish(true)
+    if (player) {
+      player.onended = null
+      player.pause()
     }
+    player = new Audio('/voice/voice-delay.wav')
+    player.onended = () => finish(true)
+    player.onerror = () => finish(true)
+    player.play().catch(() => finish(true))
+    timer = setTimeout(() => finish(true), 12000)
   }
   if (Array.isArray(clip) && context?.state === 'running') {
-    timer = setTimeout(dynamic, 2300)
+    timer = setTimeout(dynamic, 5000)
     sentence(context, clip, controller.signal)
       .then((buffer) => {
-        if (stopped || line || controller.signal.aborted) return
+        if (stopped || generating || controller.signal.aborted) return
         clearTimeout(timer)
         if (context.state !== 'running') return dynamic()
         const node = context.createBufferSource()
@@ -118,11 +124,11 @@ export function speakLine(text, clip, done, context) {
     player = new Audio('/voice/' + clip + '.wav')
     player.onended = () => finish()
     player.onplaying = () => {
-      if (line || stopped) return player.pause()
+      if (generating || stopped) return player.pause()
       clearTimeout(timer)
       timer = setTimeout(() => finish(true), 16000)
     }
-    timer = setTimeout(dynamic, 2300)
+    timer = setTimeout(dynamic, 5000)
     player.play().catch(dynamic)
   } else dynamic()
   return cancel
@@ -146,6 +152,44 @@ const base = (name) => slug(name.split(' (')[0])
 
 export function audioClip(result) {
   const { type, text, cart, options } = result
+  if (type === 'discovery' && result.places?.length && result.places.every((p) => p.restaurant_id)) {
+    if (result.selected && result.place?.dishes?.length && result.spokenItems?.every((d) => d.dish_id)) {
+      return [
+        'external/' + result.place.restaurant_id,
+        ...result.spokenItems.map((d) => 'external/' + d.dish_id),
+        'external/choose-dish',
+      ]
+    }
+    if (!result.selected)
+      return [
+        'external/found',
+        ...result.places.slice(0, 4).map((p) => 'external/' + p.restaurant_id),
+        'external/choose-restaurant',
+      ]
+    return
+  }
+  if (cart?.external_demo) {
+    const item = cart.items?.[0]
+    if (
+      type === 'preview' &&
+      cart.items?.length === 1 &&
+      [1, 2].includes(item.quantity) &&
+      cart.total <= 2000
+    )
+      return [
+        'external/test-intro',
+        'external/' + (item.quantity === 1 ? 'one-' : 'two-') + item.id,
+        'external/test-confirm',
+      ]
+    return
+  }
+  if (result.order?.external_demo) {
+    if (type === 'placed') return ['external/test-placed']
+    if (type === 'tracking' || type === 'cancelled') return ['external/test-' + result.order.status]
+    return
+  }
+  if (options?.some((d) => d.external_demo)) return
+
   if (type === 'offer' && result.extra?.price === 35 && result.extra.name === 'Garlic Yogurt Dip')
     return result.details ? 'details' : 'dip'
   if (type === 'paused' && text.startsWith('No order placed') && result.state?.cart?.items.length)

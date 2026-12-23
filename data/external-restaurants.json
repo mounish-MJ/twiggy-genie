@@ -6,7 +6,14 @@
     "rating": null,
     "cuisine": "South Indian, Chinese",
     "url": "https://www.swiggy.com/city/chennai/adyar-sree-bhavan-adyar-rest30150",
-    "dishes": [{ "name": "Masala Dosa", "price": 110, "veg": true, "popular": true }],
+    "dishes": [
+      {
+        "name": "Masala Dosa",
+        "price": 110,
+        "veg": true,
+        "popular": true
+      }
+    ],
     "source": "Swiggy",
     "asOf": "2026-12-23"
   },
@@ -40,8 +47,95 @@
     "cuisine": "South Indian",
     "url": "https://www.swiggy.com/city/bangalore/sree-krishna-kafe-koramangala-rest325",
     "dishes": [
-      { "name": "Masala Dosa", "price": 145, "veg": true, "popular": true },
-      { "name": "Rava Dosa", "price": 140, "veg": true }
+      {
+        "name": "Masala Dosa",
+        "price": 145,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Rava Dosa",
+        "price": 140,
+        "veg": true
+      },
+      {
+        "name": "Plain Dosa",
+        "price": 130,
+        "veg": true,
+        "popular": false
+      },
+      {
+        "name": "Plain Oothappam",
+        "price": 130,
+        "veg": true,
+        "popular": false
+      },
+      {
+        "name": "Rava Masala Dosa",
+        "price": 154,
+        "veg": true,
+        "popular": false
+      },
+      {
+        "name": "Ghee Masala Dosa",
+        "price": 190,
+        "veg": true,
+        "popular": false
+      },
+      {
+        "name": "Mini Idli Sambar",
+        "price": 138,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Idli (2 pcs)",
+        "price": 92,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Ragi Idli",
+        "price": 110,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Sambar Vada",
+        "price": 105,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Pearl Millet Idli",
+        "price": 110,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Vada",
+        "price": 67,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Single Idli",
+        "price": 52,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Chilli Idli",
+        "price": 170,
+        "veg": true,
+        "popular": false
+      },
+      {
+        "name": "Ghee Podi Idli",
+        "price": 162,
+        "veg": true,
+        "popular": true
+      }
     ],
     "source": "Swiggy",
     "asOf": "2026-12-23"
@@ -53,7 +147,13 @@
     "rating": 4.6,
     "cuisine": "Chinese, South Indian",
     "url": "https://www.swiggy.com/city/bangalore/sagar-fast-food-adugodi-koramangala-rest113839",
-    "dishes": [{ "name": "Plain Dosa", "price": 100, "veg": true }],
+    "dishes": [
+      {
+        "name": "Plain Dosa",
+        "price": 100,
+        "veg": true
+      }
+    ],
     "source": "Swiggy",
     "asOf": "2026-12-23"
   },
@@ -65,8 +165,18 @@
     "cuisine": "South Indian, Snacks",
     "url": "https://www.swiggy.com/city/bangalore/cafe-amudham-koramangala-rest660675",
     "dishes": [
-      { "name": "Ghee Masala Dosa", "price": 227, "veg": true, "popular": true },
-      { "name": "Ghee Pudi Masala Dosa", "price": 236, "veg": true, "popular": true }
+      {
+        "name": "Ghee Masala Dosa",
+        "price": 227,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Ghee Pudi Masala Dosa",
+        "price": 236,
+        "veg": true,
+        "popular": true
+      }
     ],
     "source": "Swiggy",
     "asOf": "2026-12-23"
@@ -79,8 +189,17 @@
     "cuisine": "Mughlai, North Indian",
     "url": "https://www.swiggy.com/city/delhi/mughlai-junction-connaught-place-rest8561",
     "dishes": [
-      { "name": "Veg Thali", "price": 330, "veg": true, "popular": true },
-      { "name": "Achari Paneer Tikka", "price": 280, "veg": true }
+      {
+        "name": "Veg Thali",
+        "price": 330,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Achari Paneer Tikka",
+        "price": 280,
+        "veg": true
+      }
     ],
     "source": "Swiggy",
     "asOf": "2026-12-23"
@@ -104,8 +223,17 @@
     "cuisine": "Chinese, Indian",
     "url": "https://www.swiggy.com/city/mumbai/k-bhagat-tarachand-malad-west-bandra-west-rest283404",
     "dishes": [
-      { "name": "Rabdi", "price": 350, "veg": true, "popular": true },
-      { "name": "Sarso Ka Saag", "price": 450, "veg": true }
+      {
+        "name": "Rabdi",
+        "price": 350,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Sarso Ka Saag",
+        "price": 450,
+        "veg": true
+      }
     ],
     "source": "Swiggy",
     "asOf": "2026-12-23"
@@ -129,8 +257,16 @@
     "cuisine": "Chaat, Snacks",
     "url": "https://www.swiggy.com/city/pune/classic-pani-puri-viman-nagar-rest108029",
     "dishes": [
-      { "name": "Pav Bhaji", "price": 150, "veg": true },
-      { "name": "Tawa Pulao", "price": 159, "veg": true }
+      {
+        "name": "Pav Bhaji",
+        "price": 150,
+        "veg": true
+      },
+      {
+        "name": "Tawa Pulao",
+        "price": 159,
+        "veg": true
+      }
     ],
     "source": "Swiggy",
     "asOf": "2026-12-23"
@@ -143,8 +279,18 @@
     "cuisine": "Bengali, Sweets",
     "url": "https://www.swiggy.com/city/pune/bengali-sweets-and-foods-viman-nagar-rest121137",
     "dishes": [
-      { "name": "Lachha Paratha", "price": 45, "veg": true, "popular": true },
-      { "name": "Bengali Chicken Biryani", "price": 220, "veg": false, "popular": true }
+      {
+        "name": "Lachha Paratha",
+        "price": 45,
+        "veg": true,
+        "popular": true
+      },
+      {
+        "name": "Bengali Chicken Biryani",
+        "price": 220,
+        "veg": false,
+        "popular": true
+      }
     ],
     "source": "Swiggy",
     "asOf": "2026-12-23"

@@ -1,4 +1,5 @@
 import { speakLine, replyLanguage, audioClip } from './playback.js'
+import { warmVoice } from './neural-voice.js'
 import { spokenReply } from './spoken.js'
 
 export function conversation({
@@ -13,7 +14,6 @@ export function conversation({
   openAccount,
 }) {
   const Native = window.SpeechRecognition || window.webkitSpeechRecognition
-  const synth = window.speechSynthesis
   const meter = document.querySelector('#micLevel')
   const stage = document.querySelector('.voice-stage')
   const action = document.querySelector('#voiceAction')
@@ -26,8 +26,8 @@ export function conversation({
     speakingText = '',
     interrupted = false,
     lastLine,
-    introText
-  const tamilVoice = () => mode !== 'en' && synth?.getVoices?.().find((v) => /^ta(-|_|$)/i.test(v.lang))
+    introText,
+    vocabulary = []
 
   let stream, context, capture, onFrame, session, worker
   let timer, stall, recognitionWatch
@@ -249,7 +249,15 @@ export function conversation({
   function warmModel() {
     if (worker) return
     try {
-      ensureWorker().postMessage({ id: 'warm' })
+      ensureWorker().postMessage({
+        id: 'warm',
+        upgrade:
+          !/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) &&
+          navigator.hardwareConcurrency >= 6 &&
+          (navigator.maxTouchPoints || 0) < 2 &&
+          (navigator.deviceMemory ?? 8) >= 4 &&
+          navigator.connection?.saveData !== true,
+      })
     } catch {}
   }
 
@@ -278,7 +286,7 @@ export function conversation({
       modelReady ? 'Understanding your request.' : 'Getting speech ready.',
     )
     try {
-      ensureWorker().postMessage({ id, audio, language: 'auto' }, [audio.buffer])
+      ensureWorker().postMessage({ id, audio, language: 'auto', hints: vocabulary }, [audio.buffer])
     } catch {
       return stop('Speech recognition is unavailable. Tap Try again.')
     }
@@ -341,7 +349,7 @@ export function conversation({
       noise = 0.0015
     let finished = false,
       heard = ''
-    const local = useDevice || !!interruption || (modelReady && mode !== 'en')
+    const local = useDevice || !!interruption || modelReady
     const valid = () => id === epoch && active
 
     function listeningTitle() {
@@ -407,7 +415,7 @@ export function conversation({
         setState('listening', 'Hearing you…', 'Pause when you’re finished.')
       }
       if (!started && frames.length > 1.2 / dt) frames.shift()
-      if (started && silence >= 0.95) finish()
+      if (started && silence >= 1.2) finish()
     }
     timer = setTimeout(finish, 22000)
     if (!local) {
@@ -575,11 +583,19 @@ export function conversation({
     },
     guide: () => start(true),
     reply(result) {
-      speak(
-        spokenReply(result, tamilVoice() ? mode : 'en'),
-        false,
-        tamilVoice() ? undefined : audioClip(result),
-      )
+      warmVoice()
+      vocabulary = [
+        ...new Set(
+          [
+            ...(result.places || []).map((p) => p.name),
+            result.place?.name,
+            ...(result.place?.dishes || []).map((d) => d.name),
+            ...(result.options || []).map((d) => d.name),
+            ...(result.cart?.items || []).map((d) => d.name),
+          ].filter(Boolean),
+        ),
+      ].slice(0, 12)
+      speak(spokenReply(result, 'en'), false, audioClip(result))
     },
     get active() {
       return active

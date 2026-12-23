@@ -16,6 +16,16 @@ try {
     localStorage.twiggy = token
     const replies = ['Enakku oru fried chicken venum', 'How much does it cost?', 'ஆமாம்', 'No']
     window.spoken = []
+    const create = AudioContext.prototype.createBufferSource
+    AudioContext.prototype.createBufferSource = function () {
+      const node = create.call(this)
+      node.start = () => {
+        window.spoken.push({ duration: node.buffer.duration })
+        setTimeout(() => node.onended?.(), 25)
+      }
+      node.stop = () => {}
+      return node
+    }
     window.Worker = class {
       postMessage() {}
       terminate() {}
@@ -54,9 +64,9 @@ try {
   await p.click('#mic')
   await p.waitForFunction(() => window.spoken.length === 5, null, { timeout: 19000 })
   const lines = await p.evaluate(() => window.spoken)
-  assert.match(lines[1], /35 ரூபாய்/)
+  assert.equal(lines[1], '/voice/dip.wav')
   assert.equal(lines[2], '/voice/details.wav')
-  assert.match(lines[3], /284 ரூபாய்/)
+  assert.ok(lines[3].duration > 4)
   assert.equal(lines[4], '/voice/pause.wav')
   await p.click('#endVoice')
   const state = await api(base, token)('me')

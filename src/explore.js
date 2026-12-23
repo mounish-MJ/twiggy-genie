@@ -1,4 +1,4 @@
-import snapshots from '../data/external-restaurants.json' with { type: 'json' }
+import { externalPlaces as snapshots } from './external-catalogue.js'
 import { discover } from './discovery.js'
 import { canonicalCity } from './locations.js'
 
@@ -22,7 +22,7 @@ function safeDishes(dishes, profile, filters) {
         ((profile.diet === 'nonveg' && !filters.diet) || d.veg) &&
         (!filters.query || key(d.name).includes(key(filters.query))),
     )
-    .map(({ name, price, popular }) => ({ name, price, popular: !!popular }))
+    .map(({ name, price, popular, dish_id }) => ({ name, price, popular: !!popular, dish_id }))
 }
 export function savedPlaces(location, profile, filters) {
   return snapshots
@@ -43,6 +43,68 @@ export function savedPlaces(location, profile, filters) {
         Number(!!b.dishes.length) - Number(!!a.dishes.length) || (b.rating || 0) - (a.rating || 0),
     )
     .slice(0, 4)
+}
+// Match known restaurant names before attempting geographic interpretation.
+const speechName = (value) =>
+  ' ' +
+  String(value || '')
+    .toLowerCase()
+    .replace(/\b(?:sree|shree|sri|shri)\b/g, 'sri')
+    .replace(/\b(?:cafe|kafe|caffee|café)\b/g, 'cafe')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim() +
+  ' '
+export function findNamedPlace(message, profile, candidates = [], filters = {}) {
+  const spoken = speechName(message)
+  const local = snapshots.filter((p) => p.city === profile.city)
+  const places = [...candidates, ...local, ...snapshots].filter(Boolean)
+  const found =
+    places.find((p) => spoken.includes(speechName(p.name))) ||
+    places.find((p) => {
+      const tokens = speechName(p.name)
+        .trim()
+        .split(' ')
+        .filter((t) => !['the', 'sri', 'cafe', 'restaurant', 'and', 'food'].includes(t))
+      return (
+        tokens.length >= 1 &&
+        tokens.every((t) => spoken.includes(' ' + t + ' ')) &&
+        /\b(?:restaurant|cafe|kafe|menu|dishes|food|krishna|amudham)\b/.test(spoken)
+      )
+    })
+  if (!found) return null
+  const saved = snapshots.find(
+    (p) =>
+      p.restaurant_id === found.restaurant_id ||
+      (p.name === found.name && p.city === (found.city || profile.city)),
+  )
+  if (saved)
+    return {
+      ...saved,
+      strict: strict(profile, filters),
+      dishes: safeDishes(saved.dishes, profile, filters),
+    }
+  return found
+}
+export function refreshNamedPlace(place, profile, filters = {}) {
+  const saved = snapshots.find(
+    (p) =>
+      p.restaurant_id === place?.restaurant_id ||
+      (p.name === place?.name && p.city === (place?.city || profile.city)),
+  )
+  return saved
+    ? { ...saved, strict: strict(profile, filters), dishes: safeDishes(saved.dishes, profile, filters) }
+    : place
+      ? {
+          ...place,
+          strict: strict(profile, filters),
+          dishes: strict(profile, filters)
+            ? []
+            : (place.dishes || []).filter(
+                (d) => d.price <= Math.min(profile.budget, filters.max_price ?? Infinity),
+              ),
+        }
+      : place
 }
 async function json(url, timeout = 7000) {
   const response = await fetch(url, {

@@ -17,6 +17,18 @@ export function spokenReply(result, mode) {
       )
     }
     if (type === 'preview') {
+      if (cart.external_demo)
+        return (
+          'This is a simulated booking at ' +
+          cart.restaurant +
+          '. ' +
+          cart.items.map((d) => d.quantity + ' ' + d.name).join(', ') +
+          '. The total is ₹' +
+          cart.total +
+          '. No restaurant dispatch or payment. ' +
+          (cart.total > 2000 ? 'It requires two confirmations. ' : '') +
+          'Should I book this test order?'
+        )
       const lines = cart.items.map((d) => d.quantity + ' × ' + d.name).join(', ')
       return (
         lines +
@@ -29,6 +41,7 @@ export function spokenReply(result, mode) {
         'Should I place your order?'
       )
     }
+    if (type === 'discovery' && result.selected) return result.text
     if (type === 'discovery' && !result.place?.strict && result.place?.dishes?.length) {
       const place = result.place
       return (
@@ -39,7 +52,7 @@ export function spokenReply(result, mode) {
           .slice(0, 2)
           .map((d) => d.name + ' is ₹' + d.price)
           .join('. ') +
-        '. I’ve opened the restaurant results. You can say which one you want to explore.'
+        '. Which restaurant would you like to explore?'
       )
     }
     return text

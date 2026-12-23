@@ -158,7 +158,11 @@ app.post('/api/chat', async (req, res) => {
       type,
       time: Date.now(),
       ...(result.type === 'discovery'
-        ? { places: result.places ?? (result.place ? [result.place] : []), location: result.location }
+        ? {
+            places: result.places ?? (result.place ? [result.place] : []),
+            location: result.location,
+            selected: result.selected,
+          }
         : {}),
     },
   ].slice(-30)

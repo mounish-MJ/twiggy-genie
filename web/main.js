@@ -168,9 +168,13 @@ function render() {
     ? '<div class="empty"><img src="/bag.svg" alt=""><h3>Your cart is empty</h3><p>Chat with Genie to find dishes and add them here.</p></div>'
     : '<strong class="shop">' +
       esc(cart.restaurant) +
-      '</strong><p class="tiny">' +
+      '</strong>' +
+      (cart.external_demo
+        ? '<p class="restaurant-note">Simulated booking · no restaurant dispatch or payment</p>'
+        : '') +
+      '<p class="tiny">' +
       cart.eta_minutes +
-      ' min delivery · ' +
+      (cart.external_demo ? ' min simulated estimate · ' : ' min delivery · ') +
       esc(p.address || p.city) +
       '</p>' +
       cart.items
@@ -180,9 +184,9 @@ function render() {
             esc(i.name) +
             '</b><p>' +
             i.veg_type +
-            ' · Spice ' +
-            i.spice_level +
-            '/5' +
+            (i.external_demo
+              ? ' · Allergens and spice unverified'
+              : ' · Spice ' + i.spice_level + '/5') +
             (i.allergens.length ? ' · ' + esc(i.allergens.join(', ')) : '') +
             '</p><div class="row"><div class="stepper"><button aria-label="Decrease quantity" data-change="' +
             i.id +
@@ -250,23 +254,6 @@ function decisionButtons(type) {
     '</button>'
   )
 }
-function externalLink(url) {
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'https:' &&
-      [
-        'www.swiggy.com',
-        'magicpin.in',
-        'www.openstreetmap.org',
-        'www.zomato.com',
-        'www.google.com',
-      ].includes(parsed.hostname)
-      ? parsed.href
-      : ''
-  } catch {
-    return ''
-  }
-}
 function discoveryPanel(result) {
   const places = result.places ?? (result.place ? [result.place] : [])
   const loc = result.location || exploring
@@ -274,26 +261,20 @@ function discoveryPanel(result) {
   const panel = document.createElement('section')
   panel.className = 'explore-panel'
   panel.setAttribute('aria-label', 'Restaurant search results')
-  const q = encodeURIComponent('restaurants in ' + title)
   panel.innerHTML =
     '<div class="explore-head"><strong>' +
     esc(title) +
     '</strong><span>' +
-    places.length +
-    ' found</span></div>' +
+    (result.selected ? 'Menu' : places.length + ' found') +
+    '</span></div>' +
     places
-      .map((p, index) => {
-        const link = externalLink(p.url)
-        const name = esc(p.name)
-        const map =
-          'https://www.google.com/maps/search/?api=1&query=' +
-          encodeURIComponent(p.name + ' ' + p.area + ' ' + (p.city || loc?.city || ''))
-        return (
+      .map(
+        (p, index) =>
           '<article class="restaurant-card"><div class="restaurant-mark">' +
           icon('utensils') +
           '</div><div>' +
           '<div class="restaurant-title"><strong>' +
-          name +
+          esc(p.name) +
           '</strong>' +
           (p.rating ? '<span class="restaurant-rating">★ ' + esc(p.rating) + '</span>' : '') +
           '</div>' +
@@ -306,7 +287,7 @@ function discoveryPanel(result) {
           '</p>' +
           (p.dishes?.length
             ? '<div class="restaurant-dishes">' +
-              p.dishes
+              (result.selected ? p.dishes : p.dishes.slice(0, 3))
                 .map(
                   (d) =>
                     '<div><span>' +
@@ -318,46 +299,31 @@ function discoveryPanel(result) {
                 )
                 .join('') +
               '</div>'
-            : '') +
-          '<div class="restaurant-links">' +
-          (link
-            ? '<a href="' +
-              esc(link) +
-              '" target="_blank" rel="noopener noreferrer">View ' +
-              esc(p.source || 'listing') +
-              ' ↗</a>'
-            : '') +
-          '<a href="' +
-          esc(map) +
-          '" target="_blank" rel="noopener noreferrer">Directions ↗</a>' +
-          (places.length > 1
-            ? '<button class="plain" data-send="Show restaurant ' +
+            : '<p class="restaurant-meta">Menu details unavailable</p>') +
+          (result.selected
+            ? ''
+            : '<button class="plain" data-send="Show restaurant ' +
               (index + 1) +
-              '">Explore menu</button>'
-            : '') +
-          '</div>' +
+              '">Explore menu</button>') +
           '<p class="restaurant-note">' +
           esc(
             p.asOf
-              ? 'Public listing checked ' + p.asOf + '. Verify current price and availability.'
+              ? (p.source || 'Public menu') + ' · checked ' + p.asOf
               : p.source === 'OpenStreetMap'
-                ? '© OpenStreetMap contributors · cuisine may be incomplete'
-                : 'External menu · verify availability',
+                ? '© OpenStreetMap contributors'
+                : p.source || 'External menu',
           ) +
-          (p.strict ? ' · Diet and allergen details unverified.' : '') +
-          '</p></div></article>'
-        )
-      })
+          (p.strict
+            ? ' · Diet and allergen details unverified.'
+            : p.dishes?.some((d) => d.dish_id)
+              ? ' · Simulated booking available.'
+              : ' · Availability unverified.') +
+          '</p></div></article>',
+      )
       .join('') +
-    '<div class="restaurant-links"><a href="https://www.swiggy.com/search?query=' +
-    q +
-    '" target="_blank" rel="noopener noreferrer">Search Swiggy ↗</a>' +
-    '<a href="https://www.zomato.com/search?q=' +
-    q +
-    '" target="_blank" rel="noopener noreferrer">Search Zomato ↗</a>' +
-    '<a href="https://www.google.com/maps/search/?api=1&query=' +
-    q +
-    '" target="_blank" rel="noopener noreferrer">See map ↗</a></div>'
+    (places.length
+      ? ''
+      : '<p class="restaurant-meta">Try another neighbourhood or ask Genie for a Twiggy dish.</p>')
   return panel
 }
 function restoreConversation() {
@@ -416,6 +382,7 @@ function orderHTML(o) {
   return (
     '<div class="order"><b>' +
     esc(o.restaurant) +
+    (o.external_demo ? ' · Test booking' : '') +
     ' · ₹' +
     o.total +
     '</b><p>' +
@@ -519,11 +486,13 @@ async function send(message, spoken = false) {
             discovery = true
             if (data.location) exploring = data.location
             bubble.after(discoveryPanel(data))
-            const local = document.createElement('button')
-            local.className = 'outline'
-            local.dataset.send = 'Show Twiggy options'
-            local.textContent = 'Show Twiggy options'
-            actions.append(local)
+            if (!data.places?.length) {
+              const local = document.createElement('button')
+              local.className = 'outline'
+              local.dataset.send = 'Show Twiggy options'
+              local.textContent = 'Show Twiggy options'
+              actions.append(local)
+            }
           } else if (data.type === 'preview' || data.type === 'offer' || data.type === 'placed') {
             exploring = null
           }
@@ -679,17 +648,11 @@ function account(signup = false, language = 'en', manual = false) {
       (signup ? 'Already a member? Sign in' : 'New to Twiggy? Create account') +
       '</button></form>',
   )
-  const tamil = language !== 'en' && window.speechSynthesis?.getVoices().some((v) => /^ta/i.test(v.lang))
-  const instruction = tamil
-    ? signup
-      ? 'மின்னஞ்சல் முகவரியை உள்ளிட்டு பத்து எழுத்துகளுக்கு மேல் கடவுச்சொல்லை அமைக்கவும்.'
-      : 'உங்கள் மின்னஞ்சல் மற்றும் கடவுச்சொல்லை தனிப்பட்ட முறையில் உள்ளிடுங்கள்.'
-    : signup
-      ? 'Enter your email and choose a password with at least 10 characters.'
-      : 'Enter your email, then type your password privately and tap Sign in.'
+  const instruction = signup
+    ? 'Enter your email and choose a password with at least 10 characters.'
+    : 'Enter your email, then type your password privately and tap Sign in.'
   $('#guideLine').textContent = instruction
-  if (!manual)
-    stopGuide = speakLine(instruction, tamil ? undefined : signup ? 'register' : 'returning', () => {})
+  if (!manual) stopGuide = speakLine(instruction, signup ? 'register' : 'returning', () => {})
   $('#manualLogin').onclick = () => {
     manual = true
     stopGuide?.()

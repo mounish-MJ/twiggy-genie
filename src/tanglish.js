@@ -1,6 +1,9 @@
 // Normalize common Tamil words and Latin spellings in food requests.
 // Keep unknown words. Affirmations must be a complete, explicit reply.
 const terms = [
+  [/\b(?:sri|sree|shree|shri) krishna (?:coffee|caffee|kafe|cafe)\b/g, 'sree krishna kafe'],
+  [/\b(?:missala|masalla|massala) (?:dosa|dosai|dough sa)\b/g, 'masala dosa'],
+  [/ஸ்ரீ கிருஷ்ணா (?:கஃபே|கபே|கேஃபே)|ஸ்ரீ கிருஷ்ண கஃபே/g, 'sree krishna kafe'],
   [/என் அருகில்|பக்கத்தில்|அருகில்|என் ஏரியாவில்|\b(?:en area la|en area|pakkathula)\b/g, 'near me'],
   [/கொரமங்கலா(?:வில்)?|கோரமங்கலா(?:வில்)?/g, 'koramangala'],
   [/அடையார(?:ில்|்)?/g, 'adyar'],
@@ -70,7 +73,12 @@ export function normalizeSpeech(source) {
     .toLowerCase()
     .trim()
     .replace(/[.!?,।]+$/, '')
-  if (/^(?:ஆம்|ஆமாம்|ஆமா|சரி|aama|aamam|amaam|seri|sari)$/.test(raw)) return 'yes'
+  if (
+    /^(?:ஆம்|ஆமாம்|ஆமா|சரி|aama|aamam|amaam|seri|sari)(?:[,]? (?:ஆர்டர் பண்ணுங்க|ஆர்டர் பண்ணு|order pannu(?:nga)?))?$/.test(
+      raw,
+    )
+  )
+    return 'yes'
   if (/^(?:இல்லை|வேண்டாம்|வேணாம்|illa|illai|venam|vendam)$/.test(raw)) return 'no'
   if (/^(?:ரெண்டு ஆக்கு|இரண்டாக்கு|rendu aakku|rendu aaku|rendu pannunga)$/.test(raw)) return 'make it two'
   if (/^(?:ஆர்டர் நிலை|என் ஆர்டர் எங்கே|order enga|order enga irukku)$/.test(raw)) return 'track order'

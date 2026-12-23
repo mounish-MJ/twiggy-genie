@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import raw from '../data/restaurants.json' with { type: 'json' }
 import dishes from '../data/dishes.json' with { type: 'json' }
+import { externalShops, externalDishes } from './external-catalogue.js'
 import { check, random } from './store.js'
 
 // Allowlist only fields used for commerce. Free-form descriptions never enter a tool response.
@@ -19,7 +20,7 @@ export const restaurants = raw.map(
   }),
 )
 export const menu = new Map(dishes.map((d) => [d.id, d]))
-const shops = new Map(restaurants.map((r) => [r.id, r]))
+const shops = new Map([...restaurants, ...externalShops].map((r) => [r.id, r]))
 // Optional demo specials. Keep the supplied 3,000 records intact. One open
 // chicken kitchen in each city has this pairing. IDs and prices are stable.
 const specials = ['R037', 'R008', 'R021', 'R010', 'R005', 'R120'].flatMap((restaurant_id, i) => {
@@ -47,7 +48,11 @@ const specials = ['R037', 'R008', 'R021', 'R010', 'R005', 'R120'].flatMap((resta
     },
   ]
 })
-export const catalogue = new Map([...menu, ...specials.map((d) => [d.id, d])])
+export const catalogue = new Map([
+  ...menu,
+  ...specials.map((d) => [d.id, d]),
+  ...externalDishes.map((d) => [d.id, d]),
+])
 const byShop = Map.groupBy([...catalogue.values()], (d) => d.restaurant_id)
 const centres = {
   Bengaluru: [12.9716, 77.5946],
@@ -112,6 +117,7 @@ export const profile = z
   .refine((p) => (p.lat == null) === (p.lng == null), 'Supply both latitude and longitude')
 export function allowed(d, p) {
   return (
+    !(d.external_demo && (p.allergens.length || p.diet === 'jain')) &&
     (p.diet === 'nonveg' ||
       (p.diet === 'jain'
         ? d.jain_friendly && d.veg_type === 'veg'
@@ -151,6 +157,8 @@ const dish = z.object({
   spice_level: int,
   rating: stars,
   eta_minutes: int,
+  external_demo: flag.optional(),
+  allergens_verified: flag.optional(),
 })
 const shop = z.object({
   id: rid,
@@ -165,6 +173,9 @@ const shop = z.object({
   open_hours: text,
   travel_minutes: int,
   distance_km: price,
+  external_demo: flag.optional(),
+  source: text.optional(),
+  source_checked_at: text.optional(),
 })
 const listing = shop.extend({ dishes: z.array(dish) })
 const line = dish.extend({ quantity: qty })
@@ -176,6 +187,9 @@ const cartSchema = z.object({
   budget: int,
   city: text,
   address: text,
+  external_demo: flag.optional(),
+  source: text.optional(),
+  source_checked_at: text.optional(),
 })
 const orderSchema = cartSchema.extend({
   order_id: text,
@@ -208,7 +222,9 @@ function listingFor(r, p, f, fullMenu = false) {
     .map((d) => ({ ...d, eta_minutes: d.prep_minutes + trip.travel_minutes }))
     .filter(
       (d) =>
-        (fullMenu || menu.has(d.id) || (f.query && contains(d.name, f.query))) &&
+        (fullMenu || r.external_demo || menu.has(d.id) || (f.query && contains(d.name, f.query))) &&
+        (!d.external_demo ||
+          (f.min_spice === undefined && f.max_spice === undefined && f.max_eta_minutes === undefined)) &&
         allowed(d, p) &&
         allowed(d, extra) &&
         d.price <= Math.min(f.max_price ?? Infinity, p.budget) &&
@@ -226,7 +242,7 @@ function listingFor(r, p, f, fullMenu = false) {
   }
 }
 function search({ profile: p }, f) {
-  const results = restaurants
+  const results = (f.restaurant_id ? [...restaurants, ...externalShops] : restaurants)
     .filter(
       (r) =>
         r.city === p.city &&
@@ -278,6 +294,9 @@ export function cart(u, lines = u.cart) {
     budget: p.budget,
     city: p.city,
     address: p.address,
+    ...(r?.external_demo
+      ? { external_demo: true, source: r.source, source_checked_at: r.source_checked_at }
+      : {}),
   }
 }
 function edit(u, { dish_id, quantity = 1, operation = 'add', restaurant_id, replace_dish_id }) {
