@@ -341,7 +341,7 @@ function discoveryPanel(result) {
             p.asOf
               ? 'Public listing checked ' + p.asOf + '. Verify current price and availability.'
               : p.source === 'OpenStreetMap'
-                ? 'Map listing · cuisine may be incomplete'
+                ? '© OpenStreetMap contributors · cuisine may be incomplete'
                 : 'External menu · verify availability',
           ) +
           (p.strict ? ' · Diet and allergen details unverified.' : '') +

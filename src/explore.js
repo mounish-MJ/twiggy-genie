@@ -7,6 +7,7 @@ const key = (s) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
 const cache = new Map()
+let mapCooldown = 0
 const strict = (profile, filters) =>
   profile.diet === 'jain' ||
   filters.diet === 'jain' ||
@@ -96,6 +97,7 @@ async function coordinates(loc) {
   return [lat, lng]
 }
 async function mapPlaces(loc, profile, filters) {
+  if (mapCooldown > Date.now()) return []
   const coords = await coordinates(loc)
   if (!coords) return []
   const [lat, lng] = coords
@@ -106,9 +108,14 @@ async function mapPlaces(loc, profile, filters) {
     lng.toFixed(5) +
     ');out center 30;'
   const result = await json(
-    'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query),
+    (process.env.OVERPASS_URL || 'https://overpass.private.coffee/api/interpreter') +
+      '?data=' +
+      encodeURIComponent(query),
     11000,
-  )
+  ).catch(() => {
+    mapCooldown = Date.now() + 60000
+    return { elements: [] }
+  })
   const valid = (s) =>
     typeof s === 'string' &&
     s.length <= 95 &&
